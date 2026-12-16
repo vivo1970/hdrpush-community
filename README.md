@@ -1,0 +1,63 @@
+# HDRpush Community
+
+**HDR-aware batch analysis and manual tone control for Adobe Lightroom Classic.**
+
+HDRpush Community is a free, open-source Windows application that brings precise HDR
+tonal analysis and batch tone control to Adobe Lightroom Classic. Using an extended
+18-Zone System, it lets photographers:
+
+- measure the true HDR headroom of their files (HDR Offset, in EV);
+- map pixel distribution across 18 tonal zones (10 SDR zones + 8 HDR zones);
+- apply manual development values (Whites, Highlights, Blacks, HDR Limit) to multiple
+  images at once;
+- export measurement data to an Excel-compatible CSV.
+
+All while maintaining Lightroom's non-destructive workflow, on all the file formats
+managed by Adobe Lightroom Classic.
+
+## Download
+
+Grab the latest `HDRpush-Community-1.0.exe` from the
+[Releases page](https://github.com/vivo1970/hdrpush-community/releases).
+No Python installation is required.
+
+## Requirements
+
+- Windows 10 / 11
+- Adobe Lightroom Classic (desktop "Classic" version — not Adobe Lightroom cloud)
+- An HDR-capable monitor is recommended for HDR editing, but HDRpush measurements
+  work on any display
+
+## Quick start
+
+1. Run `HDRpush-Community-1.0.exe`. On first launch it automatically installs the
+   Lightroom bridge plugin.
+2. Close and reopen Adobe Lightroom Classic, go to `File -> Plug-in Manager`,
+   select `lightroom-py bridge`, click **Enable** and **Done** (one time only).
+3. In Lightroom Classic's **Library** module, select the photos you want to analyze
+   or adjust.
+4. In HDRpush, click **Load/Refresh images selected in Lightroom**.
+5. Use **Measure checked (with quantization)** to analyze, and
+   **Apply slider to checked images** to apply your values.
+
+## Documentation
+
+- [Installation Guide](docs/installation.md)
+- [Daily Workflow](docs/daily-workflow.md)
+- [Key Functions](docs/key-functions.md)
+- [Principles and the 18-Zone System](docs/description.md)
+- [Interaction with Adobe Lightroom Classic](docs/interaction.md)
+- [FAQ](docs/faq.md)
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+## Legal notice
+
+HDRpush Community is an independent open-source project. It is **not affiliated with,
+endorsed by, or sponsored by Adobe**. "Adobe", "Lightroom", and "Lightroom Classic"
+are trademarks of Adobe Inc. To use HDRpush Community, you must have a valid,
+legally licensed copy of Adobe Lightroom Classic installed on your computer.
+
+See [DISCLAIMER.md](DISCLAIMER.md) for details.

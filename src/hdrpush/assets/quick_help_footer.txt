@@ -1,0 +1,3 @@
+HDRpush Community ver.{version}
+created by Andrea Vivoda - https://andreavivoda.com
+https://github.com/vivo1970/hdrpush-community

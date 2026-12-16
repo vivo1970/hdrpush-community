@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Testing
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# IDE
+.zed/
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# HDRpush specific
+*.log
+*.bak-*
+*.old
+calibration/
+tests/
+HDRPatches*
+release/pro_test/
+release/*.exe
