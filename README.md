@@ -5,6 +5,7 @@
 ![Platform](https://shields.io)
 
 > **Note:** Prebuilt binaries are currently available for **Windows 10/11 (x64)** only. Download the latest standalone executable (`HDRpush-Community-1.0.exe` — no Python installation required) from the [Releases](https://github.com) page.
+Compilation ad tests from MAC users will be welcome!
 
 HDRpush Community is a free, open-source Windows application that brings precise HDR
 tonal analysis and batch tone control to Adobe Lightroom Classic. Using an extended
