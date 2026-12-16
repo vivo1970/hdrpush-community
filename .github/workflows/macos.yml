@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-26
             arch: arm64
           - runner: macos-15-intel
             arch: x86_64
@@ -38,9 +38,10 @@ jobs:
           echo "NAME=HDRpush-Community-$version-macOS-${{ matrix.arch }}" >> "$GITHUB_ENV"
       - name: Check bundle and start the app without Lightroom
         run: |
+          set -x
           app="dist/HDRpush Community.app"
           bin="$app/Contents/MacOS/HDRpush Community"
-          lipo -verify_arch "${{ matrix.arch }}" "$bin"
+          lipo "$bin" -verify_arch "${{ matrix.arch }}"
           codesign --verify --deep --strict --verbose=2 "$app"
           test -f "$app/Contents/Resources/hdrpush/assets/logo.png"
           test -f "$app/Contents/Resources/lightroom/data/lightroom-py-bridge.lrplugin/Info.lua"
@@ -67,4 +68,3 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
-
