@@ -4,20 +4,20 @@
    select the photos you want to analyze or adjust.
 2. **Load**: In HDRpush, click **Load/Refresh images selected in Lightroom**.
    The files will appear in the left-hand table.
+3. **Filter**: Use the checkboxes to select only the images you want to process.
 <img width="1024" height="520" alt="hdrpush_screenshot_3_load" src="https://github.com/user-attachments/assets/e7052784-31e5-4c6a-a3f1-f37f65a2e058" />
 
-3. **Filter**: Use the checkboxes to select only the images you want to process.
 
 4. **Action**:
    - Click **Measure checked (with quantization)** to analyze the HDR Offset and
      the 18 Zones.
-<img width="1024" height="797" alt="hdrpush_screenshot_4_measure" src="https://github.com/user-attachments/assets/51bcf5f1-fdab-48ea-9515-5394ff7f091d" />
-
 5. **Export**: Click **Export Table to CSV** to save your measurement data for
    offline analysis.
-   - Adjust the sliders (Whites, Highlights, Blacks, HDR Limit) and click
+<img width="1024" height="797" alt="hdrpush_screenshot_4_measure" src="https://github.com/user-attachments/assets/51bcf5f1-fdab-48ea-9515-5394ff7f091d" />
 
-6. **Apply slider to checked images**.
+6. **Set developing values**
+   - Adjust the sliders (Whites, Highlights, Blacks, HDR Limit)
+7. **Apply slider to checked images**.
 <img width="1024" height="797" alt="hdrpush_screenshot_5_apply" src="https://github.com/user-attachments/assets/d0386980-c650-43b7-8318-dc4349f8f048" />
 
 **Attention**: HDRpush can operate on image development values only if Lightroom
