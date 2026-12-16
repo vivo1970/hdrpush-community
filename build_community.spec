@@ -80,6 +80,7 @@ if mac:
     app_name = "HDRpush Community"
     exe = EXE(
         pyz, a.scripts, [], exclude_binaries=True, name=app_name,
+        target_arch=os.environ.get("HDRPUSH_ARCH"),
         console=False, upx=False,
     )
     coll = COLLECT(exe, a.binaries, a.datas, name=app_name, upx=False)

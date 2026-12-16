@@ -7,7 +7,7 @@ on:
         description: Mac architecture
         type: choice
         default: arm64
-        options: [arm64, x86_64]
+        options: [arm64, x86_64, universal2]
 
 permissions:
   contents: read
@@ -16,6 +16,8 @@ jobs:
   mac:
     if: github.event.repository.private == false
     runs-on: ${{ inputs.target == 'arm64' && 'macos-15' || 'macos-15-intel' }}
+    env:
+      HDRPUSH_ARCH: ${{ inputs.target }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -26,9 +28,17 @@ jobs:
           python-version: '3.12'
       - name: Install build dependencies
         run: |
+          python -m venv .venv
+          source .venv/bin/activate
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           python -m pip install ".[build-exe]" "lightroom-py==0.6.1"
           python -m pip check
-          python -c "import tkinter, platform; assert platform.machine() == '${{ inputs.target }}'"
+          python -c "import tkinter, platform; print(platform.machine())"
+      - name: Prepare dual-architecture dependencies on Intel
+        if: inputs.target == 'universal2'
+        run: |
+          lipo "$(python -c 'import sys; print(sys.base_prefix)')/Python" -verify_arch x86_64 arm64
+          python .github/merge_macos_wheels.py
       - name: Build native application
         run: |
           python -m PyInstaller --noconfirm build_community.spec
@@ -39,7 +49,16 @@ jobs:
           set -x
           app="dist/HDRpush Community.app"
           bin="$app/Contents/MacOS/HDRpush Community"
-          lipo "$bin" -verify_arch "${{ inputs.target }}"
+          if [[ "$HDRPUSH_ARCH" == universal2 ]]; then
+            lipo "$bin" -verify_arch x86_64 arm64
+            find "$app/Contents/Frameworks" -type f -print0 | while IFS= read -r -d '' lib; do
+              if file -b "$lib" | grep -q 'Mach-O'; then
+                lipo "$lib" -verify_arch x86_64 arm64
+              fi
+            done
+          else
+            lipo "$bin" -verify_arch "$HDRPUSH_ARCH"
+          fi
           codesign --verify --deep --strict --verbose=2 "$app"
           test -f "$app/Contents/Resources/hdrpush/assets/logo.png"
           test -f "$app/Contents/Resources/lightroom/data/lightroom-py-bridge.lrplugin/Info.lua"
