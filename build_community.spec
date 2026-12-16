@@ -6,29 +6,38 @@ from pathlib import Path
 from runpy import run_path
 
 from PyInstaller.utils.hooks import collect_data_files
-from PyInstaller.utils.win32.versioninfo import (
-    FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo,
-)
-
 root = Path(os.path.abspath(SPECPATH))
 assets = root / "src" / "hdrpush" / "assets"
 
 version = run_path(str(root / "src" / "hdrpush" / "version.py"))["COMMUNITY_VERSION"]
 exe_name = f"HDRpush-Community-{version}"
-file_version = (*map(int, version.split(".")), 0, 0)
-version_info = VSVersionInfo(
-    ffi=FixedFileInfo(filevers=file_version, prodvers=file_version, fileType=1),
-    kids=[
-        StringFileInfo([StringTable("040904B0", [
-            StringStruct("FileDescription", "HDRpush Community"),
-            StringStruct("FileVersion", version),
-            StringStruct("ProductName", "HDRpush Community"),
-            StringStruct("ProductVersion", version),
-            StringStruct("OriginalFilename", f"{exe_name}.exe"),
-        ])]),
-        VarFileInfo([VarStruct("Translation", [1033, 1200])]),
-    ],
-)
+mac = sys.platform == "darwin"
+if mac:
+    from PIL import Image
+
+    icon = Path(workpath) / "HDRpush.icns"
+    with Image.open(assets / "logo.png") as image:
+        image.save(icon, format="ICNS")
+else:
+    from PyInstaller.utils.win32.versioninfo import (
+        FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo,
+    )
+
+    file_version = (*map(int, version.split(".")), 0, 0)
+    version_info = VSVersionInfo(
+        ffi=FixedFileInfo(filevers=file_version, prodvers=file_version, fileType=1),
+        kids=[
+            StringFileInfo([StringTable("040904B0", [
+                StringStruct("FileDescription", "HDRpush Community"),
+                StringStruct("FileVersion", version),
+                StringStruct("ProductName", "HDRpush Community"),
+                StringStruct("ProductVersion", version),
+                StringStruct("OriginalFilename", f"{exe_name}.exe"),
+            ])]),
+            VarFileInfo([VarStruct("Translation", [1033, 1200])]),
+        ],
+    )
+
 plugin_dir = "lightroom/data/lightroom-py-bridge.lrplugin"
 plugin_source = distribution("lightroom-py").locate_file(plugin_dir)
 if not (plugin_source / "Info.lua").is_file():
@@ -67,15 +76,28 @@ if python_license.is_file():
     a.datas.append(("licenses/Python/LICENSE.txt", str(python_license), "DATA"))
 
 pyz = PYZ(a.pure)
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.datas,
-    [],
-    name=exe_name,
-    version=version_info,
-    icon=os.path.abspath(assets / "logo.ico"),
-    console=False,
-    upx=False,
-)
+if mac:
+    app_name = "HDRpush Community"
+    exe = EXE(
+        pyz, a.scripts, [], exclude_binaries=True, name=app_name,
+        console=False, upx=False,
+    )
+    coll = COLLECT(exe, a.binaries, a.datas, name=app_name, upx=False)
+    app = BUNDLE(
+        coll, name=f"{app_name}.app", icon=str(icon),
+        bundle_identifier="com.andreavivoda.hdrpush.community",
+        info_plist={"CFBundleShortVersionString": version, "CFBundleVersion": version},
+    )
+else:
+    exe = EXE(
+        pyz,
+        a.scripts,
+        a.binaries,
+        a.datas,
+        [],
+        name=exe_name,
+        version=version_info,
+        icon=os.path.abspath(assets / "logo.ico"),
+        console=False,
+        upx=False,
+    )
