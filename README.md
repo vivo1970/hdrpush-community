@@ -22,11 +22,16 @@ managed by Adobe Lightroom Classic.
 
 <img width="770" height="599" alt="hdrpush_screenshot" src="https://github.com/user-attachments/assets/74ed6498-b0f5-43e4-a9d3-e8bcbf2952d5" />
 
-## Download
+## Download (Windows)
 
-Grab the latest `HDRpush-Community-1.0.exe` from the
-[Releases page](https://github.com/vivo1970/hdrpush-community/releases).
-No Python installation is required.
+Currently, **HDRpush Community** is distributed as a standalone Windows executable:
+
+1. Go to the [Releases](https://github.com) page.
+2. Download **`HDRpush-Community-1.0.exe`** (Windows 10 / 11, 64-bit — no Python installation required).
+3. Run the executable and follow the [installation guide](#installation) for first-time Lightroom Classic plug-in setup.
+
+> **Windows SmartScreen notice:** Since the executable is not code-signed, Windows Defender SmartScreen may show a warning on first launch. Click **More info** → **Run anyway**, and optionally verify the file against the `SHA-256` checksum listed in the release notes.
+
 
 ## Requirements
 
