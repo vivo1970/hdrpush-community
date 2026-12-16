@@ -6,7 +6,7 @@ on:
       target:
         description: Mac architecture
         type: choice
-        default: arm64
+        default: universal2
         options: [arm64, x86_64, universal2]
 
 permissions:
