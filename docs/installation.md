@@ -1,6 +1,6 @@
 # Installation Guide
 
-1. **Download**: Download the `HDRpush-Community-1.0.exe` file from the official
+1. **Download**: Compile from sources or Download the `HDRpush-Community-1.0.exe` file from the official
    GitHub Releases page.
 2. **Run**: Double-click the executable. Note: because this is a release freely
    compiled from open-source software, Microsoft Windows SmartScreen may show a
@@ -21,11 +21,16 @@ The plugin will now start automatically at every Lightroom Classic launch.
 
 ## Verify the installation
 
-Open HDRpush: it should connect within a few seconds. If it does not, click
-**Connect to Lightroom Classic**. The status indicator should turn green. If it
-fails, click **Restart bridge to Lightroom Classic**.
+Open HDRpush: it should connect within a few seconds.
+<img width="1021" height="180" alt="hdrpush_screenshot_1_start" src="https://github.com/user-attachments/assets/45c0d587-cf7e-4dec-a727-bfbf216771f8" />
 
-If the plugin does not start automatically, you can start it manually from
+
+If it does not, click **Connect to Lightroom Classic**. The status indicator should turn green.
+If it fails, click **Restart bridge to Lightroom Classic**.
+<img width="1021" height="150" alt="hdrpush_screenshot_2_connected" src="https://github.com/user-attachments/assets/4be465a5-ef38-4ef1-b142-059d3733685d" />
+
+
+If the plugin does not start automatically, you can start it manually in Lightroom from
 **Library -> Plug-in Extras -> lightroom-py: Start bridge**.
 
 ## Firewall
