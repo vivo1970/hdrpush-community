@@ -78,11 +78,11 @@ paper can hold). This range is what we call **Standard Dynamic Range (SDR)**,
 typically stored in 8-bit files. As technology evolved, it became possible to use
 more bits per channel and to display higher brightness on screen. Different
 standards have since fixed the boundary between SDR and HDR: SDR top reference
-white is **100 nits** (ITU-R BT.709; display rendering per BT.1886), while HDR base
-reference white is **203 nits** (ITU-R BT.2408), with **SMPTE ST 2084 (PQ)**
-extending up to **10,000 nits**. In this light, HDR can be seen as starting by
-splitting Adams' Zone X into a series of HDR Zones: in Lightroom and in HDRpush
-too, that space is divided into up to **8 HDR steps of 1 EV each**.
+white is **100 nits** (ITU-R BT.709), while HDR base reference white is 
+**203 nits** (ITU-R BT.2408), with **SMPTE ST 2084 (PQ)** extending up to 
+**10,000 nits**. In this light, HDR can be seen as starting by splitting 
+Adams' Zone X into a series of HDR Zones: in Lightroom and in HDRpush too,
+that space is divided into up to **8 HDR steps of 1 EV each**.
 
 **Note**: Ansel Adams' system has 11 Zones (0-X) - Zone X coincides with the
 SDR/HDR boundary at HDR 0 EV; Lightroom and HDRpush use 10 SDR Zones (0-IX) plus
