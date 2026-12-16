@@ -7,6 +7,7 @@
 <img width="1024" height="520" alt="hdrpush_screenshot_3_load" src="https://github.com/user-attachments/assets/e7052784-31e5-4c6a-a3f1-f37f65a2e058" />
 
 3. **Filter**: Use the checkboxes to select only the images you want to process.
+
 4. **Action**:
    - Click **Measure checked (with quantization)** to analyze the HDR Offset and
      the 18 Zones.
@@ -15,6 +16,7 @@
 5. **Export**: Click **Export Table to CSV** to save your measurement data for
    offline analysis.
    - Adjust the sliders (Whites, Highlights, Blacks, HDR Limit) and click
+
 6. **Apply slider to checked images**.
 <img width="1024" height="797" alt="hdrpush_screenshot_5_apply" src="https://github.com/user-attachments/assets/d0386980-c650-43b7-8318-dc4349f8f048" />
 
