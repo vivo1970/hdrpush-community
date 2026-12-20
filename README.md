@@ -2,10 +2,8 @@
 
 **HDR-aware batch analysis and semi-automated tone control for Adobe Lightroom Classic.**
 
-![Platform](https://shields.io)
-
-> **Note:** Prebuilt binaries are currently available for **Windows 10/11 (x64)** only. Download the latest standalone executable (`HDRpush-Community-1.0.exe` — no Python installation required) from the [Releases](https://github.com) page.
-Compilation ad tests from MAC users will be welcome!
+> **Note:** Prebuilt binaries are currently available for **Windows 10/11 (x64)** only. Download the latest standalone executable (`HDRpush-Community-1.0.exe` — no Python installation required) from the [Releases](https://github.com/vivo1970/hdrpush-community/releases) page.
+Contributions from macOS users who can build and test the application are welcome.
 
 HDRpush Community is a free, open-source Windows application that brings precise HDR
 tonal analysis and batch tone control to Adobe Lightroom Classic. Using an extended
@@ -26,9 +24,9 @@ managed by Adobe Lightroom Classic.
 
 Currently, **HDRpush Community** is distributed as a standalone Windows executable:
 
-1. Go to the [Releases](https://github.com) page.
+1. Go to the [Releases](https://github.com/vivo1970/hdrpush-community/releases) page.
 2. Download **`HDRpush-Community-1.0.exe`** (Windows 10 / 11, 64-bit — no Python installation required).
-3. Run the executable and follow the [installation guide](#installation) for first-time Lightroom Classic plug-in setup.
+3. Run the executable and follow the [installation guide](docs/installation.md) for first-time Lightroom Classic plug-in setup.
 
 > **Windows SmartScreen notice:** Since the executable is not code-signed, Windows Defender SmartScreen may show a warning on first launch. Click **More info** → **Run anyway**, and optionally verify the file against the `SHA-256` checksum listed in the release notes.
 
@@ -52,7 +50,7 @@ Currently, **HDRpush Community** is distributed as a standalone Windows executab
 5. Use **Measure checked (with quantization)** to analyze, and
    **Apply slider to checked images** to apply your values.
 
-## Documentation
+## Documentation, support and legal information
 
 - [Installation Guide](docs/installation.md)
 - [Daily Workflow](docs/daily-workflow.md)
@@ -60,6 +58,17 @@ Currently, **HDRpush Community** is distributed as a standalone Windows executab
 - [Principles and the 18-Zone System](docs/description.md)
 - [Interaction with Adobe Lightroom Classic](docs/interaction.md)
 - [FAQ](docs/faq.md)
+- [Compatibility](docs/COMPATIBILITY.md)
+- [Building from Source](docs/BUILDING.md)
+- [Adobe Reviewer Guide](docs/REVIEWER_GUIDE.md)
+
+### Support and policies
+
+- [Support and Troubleshooting](SUPPORT.md)
+- [Report a Bug](https://github.com/vivo1970/hdrpush-community/issues/new)
+- [Security and Vulnerability Reporting](SECURITY.md)
+- [Privacy Policy](PRIVACY.md)
+- [Terms of Use](TERMS.md)
 
 ## License
 
