@@ -14,6 +14,7 @@ tonal analysis and batch tone control to Adobe Lightroom Classic. Using an exten
 
 All while maintaining Lightroom's non-destructive workflow, on all the file formats
 managed by Adobe Lightroom Classic.
+
 Communication from HDRpush to Lightroom Classic runs through a plugin for Lightroom Classic, 
 which exposes the Lightroom API to a local bridge server, which is in turn called by HDRpush.
 The entire process uses only the local loopback address, ensuring that no data 
