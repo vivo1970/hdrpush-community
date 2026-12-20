@@ -36,7 +36,7 @@ Get-FileHash -Algorithm SHA256 .\HDRpush-Community-1.0.exe
 For the **original GitHub v1.0 EXE only**, the published SHA-256 is
 
 ~~~text
-1ab0c966cc39024fbe012b73053d930583da06ccbc450885c5bd94a0de2f9614
+570e1df9f6cccb2a00235d5b5854c449afb3ed14dde5bda57171462979a1bd0b
 ~~~
 
 A different build, archive or source download has a different hash. A match checks file integrity against that release. It does not certify publisher identity. If the hash differs or the origin is uncertain, do not run the file. Respect operating system warnings and organizational security policies.
