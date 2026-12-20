@@ -1,0 +1,89 @@
+name: Build Community for Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag or commit to build
+        type: string
+        default: v1.0
+      publish:
+        description: Replace the EXE in the release with the same tag
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    if: github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write       # needed only for gh release upload
+      id-token: write       # build provenance attestation
+      attestations: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      - name: Install build dependencies
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install ".[build-exe]" "lightroom-py==0.6.1"
+          .\.venv\Scripts\python.exe -m pip check
+          .\.venv\Scripts\python.exe -c "import tkinter, sys; print(sys.version)"
+
+      - name: Build and verify with the project script
+        run: |
+          .\build_community.ps1
+          $version = .\.venv\Scripts\python.exe -B -c "import sys; sys.path.insert(0, 'src'); from hdrpush.version import COMMUNITY_VERSION; print(COMMUNITY_VERSION)"
+          $name = "HDRpush-Community-$version.exe"
+          $exe = Join-Path 'release' $name
+          if (-not (Test-Path -LiteralPath $exe)) { throw "Missing $exe" }
+          "NAME=$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLower() + "  $name" |
+            Tee-Object -FilePath "release\$name.sha256"
+
+      - name: Start the app without Lightroom
+        run: |
+          $p = Start-Process -FilePath $env:EXE -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { throw "The app exited early with code $($p.ExitCode)" }
+          Stop-Process -Id $p.Id -Force
+
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: ${{ env.EXE }}
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.NAME }}
+          path: |
+            ${{ env.EXE }}
+            ${{ env.EXE }}.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Replace the release asset
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.ref }}
+        run: |
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name'
+          gh release upload $env:TAG $env:EXE --clobber --repo $env:GITHUB_REPOSITORY
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | "\(.name)  \(.size)"'
