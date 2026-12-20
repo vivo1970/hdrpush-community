@@ -4,8 +4,6 @@ Committers and reviewers: Andrea Vivoda (GitHub user: vivo1970).
 
 Approvers: Andrea Vivoda (GitHub user: vivo1970).
 
-**Version 1.0 · Windows**
-
 ## Report a security concern
 
 Email [info@andreavivoda.com](mailto:info@andreavivoda.com) with the subject **[Security] HDRpush Community**. Please keep reports about suspected vulnerabilities, unintended catalog access or exposed credentials out of public GitHub Issues.
@@ -26,6 +24,8 @@ HDRpush runs with the permissions of your user account. Its companion plug-in ca
 - Temporary TIFFs can contain recognizable images. CSV files can identify projects or clients. Store exports in trusted folders and inspect them before sharing. See [Privacy](PRIVACY.md).
 
 ## Verify the Windows download
+
+**Version 1.0 · Windows**
 
 Download from the [official release](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.0). In PowerShell, from the download directory, run
 
