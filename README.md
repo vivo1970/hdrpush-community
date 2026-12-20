@@ -2,10 +2,7 @@
 
 **HDR-aware batch analysis and semi-automated tone control for Adobe Lightroom Classic.**
 
-> **Note:** Prebuilt binaries are currently available for **Windows 10/11 (x64)** only. Download the latest standalone executable (`HDRpush-Community-1.0.exe` — no Python installation required) from the [Releases](https://github.com/vivo1970/hdrpush-community/releases) page.
-Contributions from macOS users who can build and test the application are welcome.
-
-HDRpush Community is a free, open-source Windows application that brings precise HDR
+HDRpush Community is a free, open-source application that brings precise HDR
 tonal analysis and batch tone control to Adobe Lightroom Classic. Using an extended
 18-Zone System, it lets photographers:
 
@@ -20,27 +17,37 @@ managed by Adobe Lightroom Classic.
 
 <img width="770" height="599" alt="hdrpush_screenshot" src="https://github.com/user-attachments/assets/74ed6498-b0f5-43e4-a9d3-e8bcbf2952d5" />
 
-## Download (Windows)
+## Download HDRpush Community 1.0
 
-Currently, **HDRpush Community** is distributed as a standalone Windows executable:
+| Platform | Download | Status |
+| --- | --- | --- |
+| Windows 10/11 x64 | [Windows EXE](https://github.com/vivo1970/hdrpush-community/releases/download/v1.0/HDRpush-Community-1.0.exe) | Stable |
+| macOS Intel and Apple Silicon | [macOS Universal 2 ZIP](https://github.com/vivo1970/hdrpush-community/releases/download/v1.0/HDRpush-Community-1.0-macOS-universal2.zip) | Experimental |
 
-1. Go to the [Releases](https://github.com/vivo1970/hdrpush-community/releases) page.
-2. Download **`HDRpush-Community-1.0.exe`** (Windows 10 / 11, 64-bit — no Python installation required).
-3. Run the executable and follow the [installation guide](docs/installation.md) for first-time Lightroom Classic plug-in setup.
+Both packages include Python and the Lightroom Classic bridge. Check the SHA-256
+checksum for your download in the [release notes](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.0).
 
-> **Windows SmartScreen notice:** Since the executable is not code-signed, Windows Defender SmartScreen may show a warning on first launch. Click **More info** → **Run anyway**, and optionally verify the file against the `SHA-256` checksum listed in the release notes.
+**Windows.** Run `HDRpush-Community-1.0.exe` and follow the [installation guide](docs/installation.md).
+Windows SmartScreen may display a warning because the executable is unsigned.
 
+**macOS.** Extract the ZIP on your Mac, move `HDRpush Community.app` to Applications
+and open it. macOS may block the app because it lacks Apple Developer ID signing
+and notarization. The [automated build](https://github.com/vivo1970/hdrpush-community/actions/runs/49915277621)
+verified both architectures and tested startup and plug-in installation on Intel.
+Native Apple Silicon startup and Lightroom Classic integration on macOS still need
+testing. Please [report your results](SUPPORT.md) with your Mac model, chip,
+macOS version and Lightroom Classic version.
 
 ## Requirements
 
-- Windows 10 / 11
+- Windows 10/11 x64 or macOS on Intel or Apple Silicon (experimental)
 - Adobe Lightroom Classic (desktop "Classic" version — not Adobe Lightroom cloud)
 - An HDR-capable monitor is recommended for HDR editing, but HDRpush measurements
   work on any display
 
 ## Quick start
 
-1. Run `HDRpush-Community-1.0.exe`. On first launch it automatically installs the
+1. Open HDRpush Community. On first launch it automatically installs the
    Lightroom bridge plugin.
 2. Close and reopen Adobe Lightroom Classic, go to `File -> Plug-in Manager`,
    select `lightroom-py bridge`, click **Enable** and **Done** (one time only).
