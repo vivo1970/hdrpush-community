@@ -15,7 +15,7 @@ tonal analysis and batch tone control to Adobe Lightroom Classic. Using an exten
 All while maintaining Lightroom's non-destructive workflow, on all the file formats
 managed by Adobe Lightroom Classic.
 
-<img width="770" height="599" alt="hdrpush_screenshot" src="https://github.com/user-attachments/assets/74ed6498-b0f5-43e4-a9d3-e8bcbf2952d5" />
+<img width="960" height="746" alt="HDRpush_workflow_demo" src="https://github.com/user-attachments/assets/ea03a3e9-75f0-4b13-8a03-0a3c435fc440" />
 
 ## Download HDRpush Community 1.0
 
@@ -56,6 +56,8 @@ macOS version and Lightroom Classic version.
 4. In HDRpush, click **Load/Refresh images selected in Lightroom**.
 5. Use **Measure checked (with quantization)** to analyze, and
    **Apply slider to checked images** to apply your values.
+
+<img width="770" height="599" alt="hdrpush_screenshot" src="https://github.com/user-attachments/assets/74ed6498-b0f5-43e4-a9d3-e8bcbf2952d5" />
 
 ## Documentation, support and legal information
 
