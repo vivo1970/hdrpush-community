@@ -1,5 +1,9 @@
 # HDRpush Community security
 
+Committers and reviewers: Andrea Vivoda (GitHub user: vivo1970).
+
+Approvers: Andrea Vivoda (GitHub user: vivo1970).
+
 **Version 1.0 · Windows**
 
 ## Report a security concern
