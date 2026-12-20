@@ -89,6 +89,10 @@ MIT. See [LICENSE](LICENSE).
 
 ## Legal notice
 
+Free code signing provided by 
+[SignPath.io](https://https://signpath.io/), 
+certificate by SignPath Foundation"
+
 HDRpush Community is an independent open-source project. It is **not affiliated with,
 endorsed by, or sponsored by Adobe**. "Adobe", "Lightroom", and "Lightroom Classic"
 are trademarks of Adobe Inc. To use HDRpush Community, you must have a valid,
