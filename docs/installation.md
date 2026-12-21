@@ -6,7 +6,7 @@
    compiled from open-source software, Microsoft Windows SmartScreen may show a
    warning. Click "More info" and "Run anyway".
 3. **Automatic Setup**: HDRpush will automatically install the required Lightroom
-   bridge plugin and start its background server (no Python installation is
+   bridge plugin (if not already installed) and start its background server (no Python installation is
    required).
 
 ## Activate the plugin in Lightroom Classic (one time only)
