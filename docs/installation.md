@@ -40,3 +40,22 @@ Most firewalls do not block communication on the loopback address (127.0.0.1),
 but some do. In that case, HDRpush can work correctly if firewall rules are
 configured to allow communication for localhost address **127.0.0.1, In/Out,
 TCP port 8765**.
+
+
+## HDRpush communication with Ligtroom Classic
+
+HDRpush uses the lightroom-py bridge plug-in, which is a third-party, MIT-licensed component,
+that could be used also by other Lightroom Classic plugin or extensions.
+Every time you run HDRpush, it detects if this plugin is not already installed,
+and in case it install automatically. That's why the first run starts slower.
+
+## How to remove HDRpush
+
+It is better not to remove the communication lightroom-py bridge plug-in: it can be used by other plugins.
+
+But if you are sure it not used by other plugins or parts in your Lightroom Classic, 
+simply you have to delete the lightroom-py-bridge.lrplugin folder from %APPDATA%\Adobe\Lightroom\Modules\.
+
+Restarting Lightroom Classic resyncs the Plug-in Manager with the folders and files on disk.
+
+HDRpush is in the EXE file, so you can simply delete HDRpush-Community-1.0.exe file from the path you have saved it.
