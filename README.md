@@ -90,7 +90,7 @@ MIT. See [LICENSE](LICENSE).
 ## Legal notice
 
 Free code signing provided by 
-[SignPath.io](https://https://signpath.io/), 
+[SignPath.io](https://signpath.io/), 
 certificate by SignPath Foundation"
 
 HDRpush Community is an independent open-source project. It is **not affiliated with,
