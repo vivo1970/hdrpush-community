@@ -83,6 +83,14 @@ macOS version and Lightroom Classic version.
 - [Privacy Policy](PRIVACY.md)
 - [Terms of Use](TERMS.md)
 
+## Development and acknowledgements
+
+HDRpush Community was conceived, designed and directed by Andrea Vivoda.
+The software was developed with the assistance of artificial intelligence tools, including:
+OpenAI Codex — software development, architecture, debugging, testing and distribution.
+Anthropic Claude — software development, feature implementation and code analysis.
+Project direction, design decisions, functional validation and release approval remain under the responsibility of Andrea Vivoda.
+
 ## License
 
 MIT. See [LICENSE](LICENSE), [third-party notices](LICENSE-NOTICE.md) and the
