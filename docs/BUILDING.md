@@ -44,6 +44,19 @@ On a public fork with Actions enabled and the macOS workflow on its default bran
 
 Download the workflow artifact and extract its outer archive. Preserve the inner application ZIP and extract it on macOS with Archive Utility or `ditto`. The expected app is `HDRpush Community.app`. A passing signature integrity check does not establish Apple Developer ID signing or notarization. Verify both architectures on real Macs with Lightroom before advertising support.
 
+## License checks for 1.0
+
+Use the current Community branch for the corrected packaging. The historical
+`v1.0` tag reproduces the original sources and predates these checks.
+Run `python scripts/verify_licenses.py` to validate the [notice archive](../licenses/README.md).
+The Windows build script and macOS workflow also run this check with the path
+to the final EXE or app. Missing required notices stop the build.
+
+If you change Python, native libraries or dependencies, review the notices
+and update corresponding upstream texts and checksums before redistribution.
+The Mac fallback license is specific to CPython 3.12.10. Other interpreters
+must supply their own license. Preserve nested notices in wheel metadata.
+
 ## Before distributing your build
 
 Check that the license and third-party notices travel with the package. Verify installation, connection, Measure, restoration of HDR Limit, Apply, CSV and Stop using a disposable catalog. Keep build directories, private credentials, personal photographs and diagnostic logs out of public source archives.

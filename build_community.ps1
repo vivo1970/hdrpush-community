@@ -88,6 +88,9 @@ print("Verified Community modules, bytecode, assets and license notices.")
 '@ | & $python -B - $built
     if ($LASTEXITCODE -ne 0) { throw 'Community archive verification failed.' }
 
+    & $python -B scripts/verify_licenses.py $built
+    if ($LASTEXITCODE -ne 0) { throw 'License verification failed.' }
+
     $release = Join-Path $root 'release'
     New-Item -ItemType Directory -Force -Path $release | Out-Null
     $exe = Join-Path $release $exeName

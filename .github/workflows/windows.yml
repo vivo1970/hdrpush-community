@@ -6,7 +6,7 @@ on:
       ref:
         description: Tag or commit to build
         type: string
-        default: v1.0
+        default: main
       publish:
         description: Replace the EXE in the release with the same tag
         type: boolean
@@ -84,6 +84,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.ref }}
         run: |
+          if ($env:TAG -notmatch '^v[0-9]') { throw 'Publishing requires a release tag.' }
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name'
           gh release upload $env:TAG $env:EXE --clobber --repo $env:GITHUB_REPOSITORY
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | "\(.name)  \(.size)"'

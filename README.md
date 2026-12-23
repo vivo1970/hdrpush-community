@@ -85,7 +85,9 @@ macOS version and Lightroom Classic version.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE), [third-party notices](LICENSE-NOTICE.md) and the
+[full license texts](licenses/README.md) for Windows and macOS.
+[Download the 1.0 license ZIP](https://github.com/vivo1970/hdrpush-community/releases/download/v1.0/HDRpush-Community-1.0-licenses.zip).
 
 ## Legal notice
 

@@ -65,15 +65,34 @@ owners = {owner for package in included for owner in package_owners.get(package,
 for owner in sorted(owners):
     dist = distribution(owner)
     for item in dist.files or ():
-        if item.parts[0].endswith(".dist-info") and item.name.upper().startswith(
-            ("LICENSE", "COPYING", "NOTICE")
-        ):
-            source = dist.locate_file(item)
-            if source.is_file():
-                a.datas.append((f"licenses/{owner}/{item.name}", str(source), "DATA"))
+        if not item.parts[0].endswith(".dist-info"):
+            continue
+        if not (item.parts[1:2] == ("licenses",) or
+                item.name.upper().startswith(("LICENSE", "COPYING", "NOTICE"))):
+            continue
+        # Preserve subdirectories when different libraries use the same filename.
+        parts = item.parts[2:] if item.parts[1:2] == ("licenses",) else item.parts[1:]
+        source = dist.locate_file(item)
+        if source.is_file():
+            a.datas.append(("/".join(("licenses", owner, *parts)), str(source), "DATA"))
+
+platform_dir = root / "licenses" / ("macos" if mac else "windows")
 python_license = Path(sys.base_prefix) / "LICENSE.txt"
-if python_license.is_file():
-    a.datas.append(("licenses/Python/LICENSE.txt", str(python_license), "DATA"))
+if not python_license.is_file():
+    python_license = Path(os.__file__).parent / "LICENSE.txt"
+if not python_license.is_file() and mac and sys.version_info[:3] == (3, 12, 10):
+    python_license = platform_dir / "Python" / "LICENSE.txt"
+if not python_license.is_file():
+    raise SystemExit("Missing CPython LICENSE.txt for the build interpreter")
+a.datas.append(("licenses/Python/LICENSE.txt", str(python_license), "DATA"))
+for folder in [root / "licenses" / "common" / "Roboto", *(
+    platform_dir / name for name in ("tcl", "tk", "OpenSSL")
+)]:
+    for source in folder.iterdir():
+        a.datas.append((f"licenses/{folder.name}/{source.name}", str(source), "DATA"))
+if not mac:
+    for name in ("libffi", "zlib"):
+        a.datas.append((f"licenses/{name}/LICENSE", str(platform_dir / name / "LICENSE"), "DATA"))
 
 pyz = PYZ(a.pure)
 if mac:

@@ -48,6 +48,7 @@ jobs:
         run: |
           set -x
           app="dist/HDRpush Community.app"
+          python scripts/verify_licenses.py "$app"
           bin="$app/Contents/MacOS/HDRpush Community"
           if [[ "$HDRPUSH_ARCH" == universal2 ]]; then
             lipo "$bin" -verify_arch x86_64 arm64

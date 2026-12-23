@@ -1,17 +1,19 @@
 # Third-party license notices
 
-HDRpush Community depends on the following open-source components. Full
-license texts should be included in distribution builds (folder `licenses/`).
+HDRpush Community is distributed under the [MIT License](LICENSE).
+Third-party software retains its own terms. See the [full license archive](licenses/README.md)
+for Windows and macOS package notices, nested dependencies, native libraries,
+font licenses, provenance and checksums. The table below lists the main components.
 
-| Component     | License      | Copyright                                    |
-|---------------|--------------|----------------------------------------------|
-| customtkinter | MIT          | (c) Tom Schimansky                           |
-| tifffile      | BSD-3-Clause | (c) Christoph Gohlke                         |
-| numpy         | BSD-3-Clause | (c) NumPy Developers                         |
-| watchdog      | Apache-2.0   | (c) Mickael Schoentgen, Yesudeep Mangalapilly|
-| lightroom-py  | MIT          | (c) Henry Shen                               |
-| Pillow        | HPND         | (c) Secret Labs AB, Fredrik Lundh            |
-| Python        | PSF License  | (c) Python Software Foundation               |
+| Component | License | Windows | macOS |
+| --- | --- | --- | --- |
+| customtkinter | MIT | [Text](licenses/windows/customtkinter/LICENSE) | [Text](licenses/macos/customtkinter/LICENSE) |
+| tifffile | BSD-3-Clause | [Text](licenses/windows/tifffile/LICENSE) | [Text](licenses/macos/tifffile/LICENSE) |
+| numpy | BSD-3-Clause and bundled notices | [Text](licenses/windows/numpy/LICENSE.txt) | [Text](licenses/macos/numpy/LICENSE.txt) |
+| httpx | BSD-3-Clause | [Text](licenses/windows/httpx/LICENSE.md) | [Text](licenses/macos/httpx/LICENSE.md) |
+| lightroom-py | MIT, copyright 2026 Henry Shen | [Text](licenses/windows/lightroom-py/LICENSE) | [Text](licenses/macos/lightroom-py/LICENSE) |
+| pillow | HPND and bundled notices | [Text](licenses/windows/pillow/LICENSE) | [Text](licenses/macos/pillow/LICENSE) |
+| Python | PSF and historical licenses | [Text](licenses/windows/Python/LICENSE.txt) | [Text](licenses/macos/Python/LICENSE.txt) |
 
 ## Adobe SDK
 
@@ -26,8 +28,8 @@ HDRpush Community uses the Adobe Lightroom Classic SDK indirectly, via the
 
 ## Distribution notes
 
-When packaging HDRpush Community for distribution:
-
-1. Include the full text of each license in `licenses/`.
-2. Do not use Adobe branding in marketing materials without explicit approval.
-3. Prefer the MIT-licensed `lightroom-py` over any AGPL-licensed fork.
+The original 1.0 Windows executable and macOS app contain notices under
+`licenses/` at runtime. The [release](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.0)
+also provides a separate license ZIP, including the Python text missing from
+the original Mac app. Keep the notices with redistributions. For new builds,
+review the actual dependencies and retain their license and attribution files.
