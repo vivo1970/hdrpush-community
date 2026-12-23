@@ -9,7 +9,7 @@ license texts should be included in distribution builds (folder `licenses/`).
 | tifffile      | BSD-3-Clause | (c) Christoph Gohlke                         |
 | numpy         | BSD-3-Clause | (c) NumPy Developers                         |
 | watchdog      | Apache-2.0   | (c) Mickael Schoentgen, Yesudeep Mangalapilly|
-| lightroom-py  | MIT          | (c) lightroom-py contributors                |
+| lightroom-py  | MIT          | (c) Henry Shen                               |
 | Pillow        | HPND         | (c) Secret Labs AB, Fredrik Lundh            |
 | Python        | PSF License  | (c) Python Software Foundation               |
 
