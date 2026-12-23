@@ -11,6 +11,14 @@ does not by itself establish that the package is loaded at runtime.
 
 ## Provenance
 
+The [Windows rebuild of 20 December](https://github.com/vivo1970/hdrpush-community/actions/runs/50690934693)
+has SHA-256 `2970f035466af949f5f9257fdcb4ab00e8ec865db64dac219df2360f1572b790`.
+Its embedded third-party texts are covered by this archive. The rebuild uses
+[OpenSSL 3.5.10](https://github.com/openssl/openssl/blob/openssl-3.5.10/LICENSE.txt),
+[Tcl 9.0.5](https://github.com/tcltk/tcl/blob/core-9-0-5/license.terms) and
+[Tk 9.0.5](https://github.com/tcltk/tk/blob/core-9-0-5/license.terms), whose license
+texts match the earlier versions byte for byte. It also uses zlib-ng.
+
 The original Windows EXE has SHA-256 `1ab0c966cc39024fbe012b73053d930583da06ccbc450885c5bd94a0de2f9614`.
 The original macOS ZIP has SHA-256 `eae7e9b0c1be4725b3785d8daa7253600a6085cecacae16f708098cacfde0170`.
 
@@ -37,6 +45,7 @@ The other supplements cover identified native libraries and fonts.
 | [windows/libffi/LICENSE](windows/libffi/LICENSE) | [libffi/libffi v3.4.4](https://github.com/libffi/libffi/blob/v3.4.4/LICENSE) |
 | [windows/tcl/license.terms](windows/tcl/license.terms) | [tcltk/tcl core-9-0-4](https://github.com/tcltk/tcl/blob/core-9-0-4/license.terms) |
 | [windows/tk/license.terms](windows/tk/license.terms) | [tcltk/tk core-9-0-4](https://github.com/tcltk/tk/blob/core-9-0-4/license.terms) |
+| [windows/zlib-ng/LICENSE.md](windows/zlib-ng/LICENSE.md) | [zlib-ng 2.2.5](https://github.com/zlib-ng/zlib-ng/blob/2.2.5/LICENSE.md) |
 | [windows/zlib/LICENSE](windows/zlib/LICENSE) | [madler/zlib v1.3.2](https://github.com/madler/zlib/blob/v1.3.2/LICENSE) |
 
 ## Package notices by platform

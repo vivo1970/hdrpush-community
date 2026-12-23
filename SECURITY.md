@@ -33,10 +33,10 @@ Download from the [official release](https://github.com/vivo1970/hdrpush-communi
 Get-FileHash -Algorithm SHA256 .\HDRpush-Community-1.0.exe
 ~~~
 
-For the **original GitHub v1.0 EXE only**, the published SHA-256 is
+For the **Windows EXE built on 20 December 2026** ([build and attestation](https://github.com/vivo1970/hdrpush-community/actions/runs/50690934693)), the SHA-256 is
 
 ~~~text
-570e1df9f6cccb2a00235d5b5854c449afb3ed14dde5bda57171462979a1bd0b
+2970f035466af949f5f9257fdcb4ab00e8ec865db64dac219df2360f1572b790
 ~~~
 
 A different build, archive or source download has a different hash. A match checks file integrity against that release. It does not certify publisher identity. If the hash differs or the origin is uncertain, do not run the file. Respect operating system warnings and organizational security policies.

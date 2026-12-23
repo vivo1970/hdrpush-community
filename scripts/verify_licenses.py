@@ -37,7 +37,7 @@ def check_bundle(path: Path) -> None:
         "Roboto/LICENSE", "tcl/license.terms", "tk/license.terms", "OpenSSL/LICENSE.txt",
     }
     if path.suffix != ".app":
-        required.update({"zlib/LICENSE", "libffi/LICENSE"})
+        required.update({"zlib/LICENSE", "zlib-ng/LICENSE.md", "libffi/LICENSE"})
     missing = sorted(name for name in required if not files.get(name, b"").strip())
     for owner in ("customtkinter", "tifffile", "numpy", "httpx", "lightroom-py", "pillow"):
         if not any(

@@ -91,6 +91,7 @@ for folder in [root / "licenses" / "common" / "Roboto", *(
     for source in folder.iterdir():
         a.datas.append((f"licenses/{folder.name}/{source.name}", str(source), "DATA"))
 if not mac:
+    a.datas.append(("licenses/zlib-ng/LICENSE.md", str(platform_dir / "zlib-ng/LICENSE.md"), "DATA"))
     for name in ("libffi", "zlib"):
         a.datas.append((f"licenses/{name}/LICENSE", str(platform_dir / name / "LICENSE"), "DATA"))
 
