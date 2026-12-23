@@ -2,6 +2,14 @@
 
 All notable changes to HDRpush Community are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **Stop while connecting**: Stop is active while HDRpush waits for Lightroom Classic
+  and ends the connection attempt within about a second
+  (`BundledLightroomBridge.cancel_connection()`).
+
 ## [1.0.0] - 2026-12-15
 
 ### Initial public release

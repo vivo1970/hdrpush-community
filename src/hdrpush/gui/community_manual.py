@@ -28,6 +28,7 @@ from hdrpush.bridge.base import (
     SelectedPhoto,
 )
 from hdrpush.bridge.bundled import (
+    CONNECTION_STOPPED,
     PLUGIN_NOT_RUNNING,
     PLUGIN_RECONNECT_TIMEOUT_S,
     BundledLightroomBridge,
@@ -313,7 +314,8 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         tools.grid(row=1, column=1, sticky="ne", padx=(0, 8), pady=(2, 0))
         self._stop_button = action_button(
             tools, "Stop", self._request_stop,
-            "Stop after processing the current file.", _STOP_COLORS, width=88,
+            "Stop after processing the current file, or stop connecting to Lightroom Classic.",
+            _STOP_COLORS, width=88,
         )
         self._stop_button.grid(row=0, column=0, padx=(0, 8))
         self._help_button = action_button(
@@ -697,17 +699,29 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             self._apply_interrupted = False
             messagebox.showinfo("Apply", _APPLY_INTERRUPTED_TEXT, parent=self)
 
+    @property
+    def connecting(self) -> bool:
+        """Indicate whether HDRpush is still connecting to Lightroom Classic."""
+        return self._connecting
+
+    def _stoppable(self) -> bool:
+        return self._operation_in_progress or (self._connecting and self._bundled is not None)
+
     def _request_stop(self) -> None:
-        if self._operation_in_progress:
-            self._stop_requested.set()
-            self._update_stop_button()
+        if not self._stoppable():
+            return
+        self._stop_requested.set()
+        if self._connecting and self._bundled is not None:
+            self._bundled.cancel_connection()
+        self._update_stop_button()
 
     def _update_stop_button(self) -> None:
-        stopping = self._operation_in_progress and self._stop_requested.is_set()
-        enabled = self._operation_in_progress and not stopping
+        active = self._stoppable()
+        stopping = active and self._stop_requested.is_set()
+        enabled = active and not stopping
         text = "Stopping..." if stopping else "Stop"
         state = "normal" if enabled else "disabled"
-        color = _STOP_COLORS[0] if self._operation_in_progress else UTILITY_COLORS[0]
+        color = _STOP_COLORS[0] if active else UTILITY_COLORS[0]
         if (
             self._stop_button.cget("text") != text
             or self._stop_button.cget("state") != state
@@ -820,6 +834,7 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         self._ping_failures = 0
         self._confirmed_module = None
         self._connecting = True
+        self._stop_requested.clear()
         self._render_connection(ConnectionStatus(False, "waiting"))
         if self._connection_ack is not None:
             self.after_cancel(self._connection_ack)
@@ -842,7 +857,10 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             try:
                 installed = setup(attempt) if setup is not None else False
             except Exception as error:
-                logger.exception("Could not set up the Lightroom connection")
+                if str(error) == CONNECTION_STOPPED:
+                    logger.info("Connecting to Lightroom Classic stopped by the user")
+                else:
+                    logger.exception("Could not set up the Lightroom connection")
                 status = self._get_status()
                 state: Literal["connected", "disconnected"] = (
                     "connected" if status.lightroom == "connected" else "disconnected"
@@ -874,6 +892,7 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
 
     def _complete_connection(self, status: ConnectionStatus, module: str | None = None) -> None:
         self._connecting = False
+        self._stop_requested.clear()
         self._connection_progress.stop()
         self._connection_progress.grid_remove()
         self._connection_elapsed.grid_remove()

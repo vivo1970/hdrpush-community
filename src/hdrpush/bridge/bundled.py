@@ -10,7 +10,8 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from time import monotonic, sleep
+from threading import Event
+from time import monotonic
 from typing import Literal
 
 import httpx
@@ -45,6 +46,7 @@ _START_TIMEOUT_S = 10.0
 # one 401 + 2 s pause to re-handshake. Waiting less than this declares failure while the
 # plug-in is still on its way (it reconnected 11 s after the old 12 s window expired).
 PLUGIN_RECONNECT_TIMEOUT_S = 40.0
+CONNECTION_STOPPED = "Connection attempt stopped."
 PLUGIN_NOT_RUNNING = (
     "Lightroom Classic is not running, or its lightroom-py plug-in has not started. "
     "Start Lightroom Classic, or restart it after installing the plug-in. "
@@ -149,6 +151,11 @@ class BundledLightroomBridge(LightroomPyBridge):
         super().__init__()
         self._owned_server: subprocess.Popen[bytes] | None = None
         self._closed = False
+        self._cancel = Event()
+
+    def cancel_connection(self) -> None:
+        """Stop waiting for the plug-in; the attempt ends within about a second."""
+        self._cancel.set()
 
     def prepare_connection(self, attempt: ConnectionAttempt | None = None) -> bool:
         """Install the plug-in if needed and make sure the local server is listening."""
@@ -200,6 +207,7 @@ class BundledLightroomBridge(LightroomPyBridge):
         from here can wake a loop that is not running. Restarting a healthy server does not
         help either: it fails the plug-in's next attempt and doubles its back-off.
         """
+        self._cancel.clear()
         with self._lock:
             logger.info("Connect: preparing Lightroom bridge")
             if self.prepare_connection(attempt):
@@ -211,13 +219,14 @@ class BundledLightroomBridge(LightroomPyBridge):
                     PLUGIN_RECONNECT_TIMEOUT_S,
                 )
                 if not self._wait_for_ping(config, "ping while waiting for plug-in"):
-                    raise BridgeNotConnectedError(PLUGIN_NOT_RUNNING)
+                    raise BridgeNotConnectedError(self._failure_text())
             if attempt is not None:
                 attempt.ping_received()
             return False
 
     def restart_connection(self, attempt: ConnectionAttempt | None = None) -> bool:
         """Replace the owned server process and reload the reconnected plug-in."""
+        self._cancel.clear()
         with self._lock:
             logger.info("Restart: requesting hard reset of Lightroom bridge")
             installed = ensure_bridge_plugin()
@@ -225,7 +234,7 @@ class BundledLightroomBridge(LightroomPyBridge):
             self._hard_reset(config, attempt)
             if not installed:
                 if not self._wait_for_ping(config):
-                    raise BridgeNotConnectedError(PLUGIN_NOT_RUNNING)
+                    raise BridgeNotConnectedError(self._failure_text())
                 if attempt is not None:
                     attempt.ping_received()
                 self._try_reload()
@@ -280,10 +289,13 @@ class BundledLightroomBridge(LightroomPyBridge):
             logger.info("Bridge %s: %s", stage, error)
         return False
 
+    def _failure_text(self) -> str:
+        return CONNECTION_STOPPED if self._cancel.is_set() else PLUGIN_NOT_RUNNING
+
     def _wait_for_ping(self, config: _BridgeConfig, stage: str = "ping after hard reset") -> bool:
         deadline = monotonic() + PLUGIN_RECONNECT_TIMEOUT_S
         last_reason = ""
-        while not self._closed:
+        while not self._closed and not self._cancel.is_set():
             # Cheap until the plug-in has a live session: _call_handler only enqueues a ping
             # once /health reports one, so the queue never fills while Lightroom is away.
             try:
@@ -298,9 +310,11 @@ class BundledLightroomBridge(LightroomPyBridge):
                 if reason != last_reason:
                     logger.info("Bridge %s: %s", stage, reason)
                     last_reason = reason
-            if monotonic() >= deadline:
+            if monotonic() >= deadline or self._cancel.wait(1):
                 break
-            sleep(1)
+        if self._cancel.is_set():
+            logger.info("Bridge %s: stopped by the user", stage)
+            return False
         logger.warning(
             "Lightroom did not reconnect within %.0f s (%s)", PLUGIN_RECONNECT_TIMEOUT_S, last_reason
         )
