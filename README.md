@@ -25,8 +25,10 @@ is transmitted outside the PC on which both Lightroom and HDRpush are running.
 
 | Platform | Download | Status |
 | --- | --- | --- |
-| Windows 10/11 x64 | [Installer ZIP](https://github.com/vivo1970/hdrpush-community/releases/download/v1.1/HDRpush-Community-1.1-Windows-Setup.zip) or [portable EXE](https://github.com/vivo1970/hdrpush-community/releases/download/v1.1/HDRpush-Community-1.1.exe) | Stable |
+| Windows 11 x64 (25H2 or 26H2) | [Installer ZIP](https://github.com/vivo1970/hdrpush-community/releases/download/v1.1/HDRpush-Community-1.1-Windows-Setup.zip) or [portable EXE](https://github.com/vivo1970/hdrpush-community/releases/download/v1.1/HDRpush-Community-1.1.exe) | Stable |
 | macOS Intel and Apple Silicon | [macOS Universal 2 ZIP](https://github.com/vivo1970/hdrpush-community/releases/download/v1.1/HDRpush-Community-1.1-macOS-universal2.zip) | Experimental |
+
+Windows 11 25H2 and 26H2 are the only tested and supported Windows versions.
 
 All packages include Python and the Lightroom Classic bridge. Check the SHA-256
 checksum for your download in the [release notes](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.1).
@@ -42,7 +44,7 @@ macOS version and Lightroom Classic version.
 
 ## Requirements
 
-- Windows 10/11 x64 or macOS on Intel or Apple Silicon (experimental)
+- Windows 11 x64 (25H2 or 26H2) or macOS on Intel or Apple Silicon (experimental)
 - Adobe Lightroom Classic (desktop "Classic" version — not Adobe Lightroom cloud)
 - An HDR-capable monitor is recommended for HDR editing, but HDRpush measurements
   work on any display

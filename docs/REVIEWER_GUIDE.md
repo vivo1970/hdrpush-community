@@ -1,6 +1,6 @@
 # Adobe review guide for HDRpush Community 1.1
 
-**Windows x64 · English interface · Free, open source**
+**Windows 11 x64 (25H2 or 26H2) · English interface · Free, open source**
 
 ## What to review
 

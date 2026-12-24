@@ -1,6 +1,8 @@
 # Installation Guide
 
-## Windows 10 and 11 (x64)
+## Windows 11 (x64)
+
+Only Windows 11 25H2 and 26H2 have been tested and are supported.
 
 1. Download the installer ZIP from the [1.1 release](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.1).
    Compare the SHA-256 with the release checksum and extract all files.
