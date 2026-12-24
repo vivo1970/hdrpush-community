@@ -147,6 +147,8 @@ def _saved_config() -> _BridgeConfig:
 class BundledLightroomBridge(LightroomPyBridge):
     """Reuse an external server or run one in an HDRpush-owned process."""
 
+    supports_long_eval = True  # talks to the server over HTTP: no 30 s CLI limit
+
     def __init__(self) -> None:
         super().__init__()
         self._owned_server: subprocess.Popen[bytes] | None = None

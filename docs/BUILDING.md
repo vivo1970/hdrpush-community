@@ -1,5 +1,14 @@
 # Building HDRpush Community
 
+## Release 1.1
+
+Check out v1.1. Run the Windows or macOS workflow from that tag. The Windows
+workflow builds the portable EXE, compiles scripts/community.iss using Inno Setup 6,
+checks a silent per-user install and uninstall and packages the installer with
+offline instructions. Inspect the workflow artifacts before publishing.
+
+## Historical instructions
+
 **Public release v1.0 and subsequent macOS packaging**
 
 Use a clean checkout of the public repository. All commands below run from the project directory unless stated otherwise. The private Pro project is unnecessary.

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hdrpush-community"
-version = "1.0.0"
+version = "1.1.0"
 description = "HDR-aware batch analysis and manual tone control for Adobe Lightroom Classic (Community edition)"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -11,6 +11,7 @@ from typing import Literal, TypedDict
 logger = logging.getLogger(__name__)
 
 HDR_LIMIT_KEY = "HDRMaxValue"
+HDR_MODE_KEY = "HDREditMode"
 
 
 @dataclass(frozen=True)
@@ -19,10 +20,12 @@ class DevelopValues:
     highlights: float | None = None
     blacks: float | None = None
     hdr_limit_ev: float | None = None
+    hdr_on: bool | None = None
+    shadows: float | None = None
 
     @classmethod
     def from_settings(cls, settings: Mapping[str, object]) -> "DevelopValues":
-        """Read the four Manual controls from a Lightroom develop-settings response."""
+        """Read the table's develop values from a Lightroom develop-settings response."""
         def number(*keys: str) -> float | None:
             for key in keys:
                 value = settings.get(key)
@@ -33,11 +36,14 @@ class DevelopValues:
                     return float(value)
             return None
 
+        mode = number(HDR_MODE_KEY)
         return cls(
             number("Whites2012", "Whites"),
             number("Highlights2012", "Highlights"),
             number("Blacks2012", "Blacks"),
             number(HDR_LIMIT_KEY),
+            None if mode is None else mode == 1,
+            number("Shadows2012", "Shadows"),
         )
 
 
@@ -50,8 +56,13 @@ class SelectedPhoto:
 
     @property
     def display_name(self) -> str:
-        """Distinguish Lightroom virtual copies that share the same filename."""
-        return f"{self.filename} ({self.copy_name})" if self.copy_name else self.filename
+        """The name the photographer sees in Lightroom: File Name, then Copy Name if set."""
+        return photo_label(self.filename, self.copy_name)
+
+
+def photo_label(filename: str, copy_name: str = "") -> str:
+    """Name a photo as Lightroom does: ``File Name - Copy Name``, or the file name alone."""
+    return f"{filename} - {copy_name}" if copy_name else filename
 
 
 @dataclass(frozen=True)
@@ -100,6 +111,10 @@ class Bridge(ABC):
         """Return Lightroom's active module name."""
         raise BridgeError("Could not verify the active Lightroom Classic module with this bridge.")
 
+    def get_catalog_path(self) -> str:
+        """Return the path of the open catalog. Photo IDs are only valid inside it."""
+        raise BridgeError("Could not identify the Lightroom Classic catalog with this bridge.")
+
     def run_in_library(self, work: Callable[[], str]) -> str:
         """Run an Apply or Measure job after verifying the active Lightroom module."""
         module = self.get_current_module()
@@ -116,8 +131,8 @@ class Bridge(ABC):
         for photo_id in self.get_selected_photo_ids():
             settings = self.get_develop_settings(photo_id)
             photos.append(SelectedPhoto(
-                photo_id, str(settings.get("filename") or photo_id),
-                develop=DevelopValues.from_settings(settings),
+                photo_id, str(settings.get("filename") or photo_id), str(settings.get("copyName") or ""),
+                DevelopValues.from_settings(settings),
             ))
         return photos
 
@@ -154,6 +169,58 @@ class Bridge(ABC):
         if not math.isfinite(ev_value):
             raise ValueError("HDR Limit must be a finite EV value")
         self.apply_develop_settings(photo_id, {"HDREditMode": 1, HDR_LIMIT_KEY: ev_value})
+
+    def measure_states(
+        self,
+        photo_id: str,
+        states: Sequence[tuple[str, Mapping[str, float]]],
+        output_dir: Path,
+        *,
+        max_pixels: int | None = None,
+        timeout: float = 60.0,
+    ) -> list[Path]:
+        """Render the photo once per develop state and return one HDR TIFF per state.
+
+        ``states`` is a sequence of ``(name, settings)``; each state is applied on top of
+        the photo's current edit, exported, and the original values of every setting used
+        are restored afterwards (also when a step fails). HDR editing is switched on and
+        switched back off if it was off. Files are ``hdrpush_state_<id>_<n>.tif`` in
+        ``output_dir``, in the order of ``states``.
+
+        This default makes one bridge call per step; bridges able to run long scripts
+        override it to do the whole sweep in a single call.
+        """
+        output_dir.mkdir(parents=True, exist_ok=True)
+        keys = sorted({key for _name, settings in states for key in settings})
+        original = self.get_develop_settings(photo_id)
+        restore: dict[str, object] = {}
+        for key in keys:
+            value = original.get(key, original.get(f"{key}2012"))
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise BridgeError(f"Cannot read the current {key} of photo {photo_id}; photo left untouched")
+            restore[key] = value
+        hdr_was_on = original.get("HDREditMode") == 1
+        paths: list[Path] = []
+        try:
+            if not hdr_was_on:
+                self.apply_develop_settings(photo_id, {"HDREditMode": 1})
+            for index, (_name, settings) in enumerate(states, start=1):
+                self.apply_develop_settings(photo_id, dict(settings))
+                path = output_dir / f"hdrpush_state_{photo_id}_{index}.tif"
+                path.unlink(missing_ok=True)
+                paths.append(self.export_hdr_tiff(photo_id, path, timeout, max_pixels=max_pixels))
+        finally:
+            self.apply_develop_settings(photo_id, dict(restore))
+            if not hdr_was_on:
+                self.apply_develop_settings(photo_id, {"HDREditMode": 0})
+        return paths
+
+    def capture_times(self, photo_ids: Sequence[str]) -> dict[str, float]:
+        """Capture time of each photo, in seconds; photos without one are left out.
+
+        Only the order matters (time-lapse frames). This default knows no capture times.
+        """
+        return {}
 
     def export_hdr_tiff(
         self, photo_id: str, output_path: Path, timeout: float = 60.0,

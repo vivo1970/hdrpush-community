@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from threading import RLock
 from uuid import uuid4
@@ -144,6 +145,8 @@ _KEY_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 _CONNECTION_HINTS = ("connect", "refused", "unreachable", "not running", "no route")
 
+_CATALOG_PATH_LUA = "return import('LrApplication').activeCatalog():getPath()"
+
 _SELECTED_LUA = """
 local c = import('LrApplication').activeCatalog()
 local photos = {}
@@ -155,7 +158,7 @@ for _, photo in ipairs(c:getTargetPhotos()) do
   local entry = id
   if includeNames then
     entry = { id = id, filename = photo:getFormattedMetadata('fileName') or id }
-    if photo.isVirtualCopy then entry.copyName = photo:getFormattedMetadata('copyName') end
+    entry.copyName = photo:getFormattedMetadata('copyName')
     local ok, settings = import('LrTasks').pcall(function()
       return photo:getDevelopSettings()
     end)
@@ -164,6 +167,8 @@ for _, photo in ipairs(c:getTargetPhotos()) do
       entry.Highlights2012 = settings.Highlights2012 or settings.Highlights
       entry.Blacks2012 = settings.Blacks2012 or settings.Blacks
       entry.HDRMaxValue = settings.HDRMaxValue
+      entry.HDREditMode = settings.HDREditMode
+      entry.Shadows2012 = settings.Shadows2012 or settings.Shadows
     end
   end
   if photo.localIdentifier == active.localIdentifier then
@@ -173,6 +178,19 @@ for _, photo in ipairs(c:getTargetPhotos()) do
   end
 end
 return photos
+"""
+
+_CAPTURE_TIMES_LUA = """
+local c = import('LrApplication').activeCatalog()
+local out = {{}}
+for _, id in ipairs({ids}) do
+  local photo = c:getPhotoByLocalId(id)
+  if photo then
+    local t = photo:getRawMetadata('dateTimeOriginal')
+    if type(t) == 'number' then out[tostring(id)] = t end
+  end
+end
+return out
 """
 
 _GET_SETTINGS_LUA = """
@@ -188,6 +206,10 @@ local ok, filename = import('LrTasks').pcall(function()
   return photo:getFormattedMetadata('fileName')
 end)
 if ok then out.filename = filename end
+local named, copyName = import('LrTasks').pcall(function()
+  return photo:getFormattedMetadata('copyName')
+end)
+if named and copyName then out.copyName = copyName end
 return out
 """
 
@@ -304,6 +326,84 @@ if not ok then return { ok = false, message = tostring(result) } end
 return result
 """
 
+_MEASURE_STATES_LUA = """
+local c = import('LrApplication').activeCatalog()
+local fileUtils = import('LrFileUtils')
+local pathUtils = import('LrPathUtils')
+local tasks = import('LrTasks')
+local photo = c:getPhotoByLocalId(@PHOTO@)
+if not photo then return { ok = false, message = 'photo @PHOTO@ not found' } end
+local dir = @DIRECTORY@
+local states = @STATES@
+local keys = @KEYS@
+
+local current = photo:getDevelopSettings()
+local original = {}
+for _, key in ipairs(keys) do
+  if type(current[key]) ~= 'number' then
+    return { ok = false, message = 'cannot read ' .. key .. '; photo left untouched' }
+  end
+  original[key] = current[key]
+end
+local hdrWasOn = current.HDREditMode == 1
+
+local function apply(values, label)
+  local status = c:withWriteAccessDo(label, function() photo:applyDevelopSettings(values) end,
+                                     { timeout = 15 })
+  if status ~= 'executed' then error(label .. ' (' .. tostring(status) .. ')') end
+  local now = photo:getDevelopSettings()
+  for key, value in pairs(values) do
+    if type(now[key]) ~= 'number' or math.abs(now[key] - value) > 0.01 then
+      error('Lightroom did not apply ' .. key .. ': expected ' .. tostring(value)
+        .. ', got ' .. tostring(now[key]))
+    end
+  end
+end
+
+local function render(target)
+  local session = import('LrExportSession') {
+    photosToExport = { photo },
+    exportSettings = {
+      LR_format = 'TIFF', LR_export_colorSpace = 'Rec2020_hdr', LR_export_bitDepth = 32,
+      LR_enableHDRDisplay = true, LR_maximumCompatibility = false,
+      LR_compressionMethod = 'compressionMethod_None',
+      LR_export_destinationType = 'specificFolder', LR_export_destinationPathPrefix = dir,
+      LR_export_useSubfolder = false, LR_collisionHandling = 'overwrite',
+      LR_size_doConstrain = true, LR_size_doNotEnlarge = true,
+      LR_size_maxHeight = @PIXELS@, LR_size_maxWidth = @PIXELS@,
+    },
+  }
+  for _, rendition in session:renditions() do
+    local ok, path = rendition:waitForRender()
+    if not ok then error('render failed: ' .. tostring(path)) end
+    if fileUtils.exists(target) then fileUtils.delete(target) end
+    if not fileUtils.move(path, target) then error('could not move ' .. tostring(path)) end
+    return target
+  end
+  error('no rendition produced')
+end
+
+local paths = {}
+local ok, err = tasks.pcall(function()
+  if not hdrWasOn then apply({ HDREditMode = 1 }, 'HDRpush measure: enable HDR') end
+  for index, state in ipairs(states) do
+    apply(state, 'HDRpush measure')
+    paths[#paths + 1] = render(pathUtils.child(dir, 'hdrpush_state_@PHOTO@_' .. index .. '.tif'))
+  end
+end)
+-- Restore inside Lightroom, even when a step or the client's wait failed.
+local restored, restoreError = tasks.pcall(function()
+  apply(original, 'HDRpush measure: restore')
+  if not hdrWasOn then apply({ HDREditMode = 0 }, 'HDRpush measure: restore HDR') end
+end)
+if not restored then
+  return { ok = false, message = 'Could not restore the original develop settings: '
+    .. tostring(restoreError) }
+end
+if not ok then return { ok = false, message = tostring(err) } end
+return { ok = true, paths = paths }
+"""
+
 def lua_string(text: str) -> str:
     """Quote ``text`` as a Lua string literal."""
     escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
@@ -327,6 +427,10 @@ def _photo_number(photo_id: str) -> int:
 
 
 class LightroomPyBridge(Bridge):
+    # The ``lightroom bridge eval`` CLI gives up after 30 s; bridges with their own HTTP
+    # client set this so measure_states can run a whole sweep in one script.
+    supports_long_eval = False
+
     def __init__(self, executable: str = "lightroom") -> None:
         sibling = Path(sys.executable).with_name(
             "lightroom.exe" if sys.platform == "win32" else "lightroom"
@@ -406,6 +510,12 @@ class LightroomPyBridge(Bridge):
         """Read the active module through Lightroom's application view SDK."""
         return self._module_name(self._eval_checked(CURRENT_MODULE_LUA))
 
+    def get_catalog_path(self) -> str:
+        result = self._eval_checked(_CATALOG_PATH_LUA)
+        if not isinstance(result, str) or not result:
+            raise BridgeError(f"Lightroom returned an invalid catalog path: {result!r}")
+        return result
+
     @staticmethod
     def _module_name(result: object) -> str:
         if not isinstance(result, str) or not result.strip():
@@ -442,6 +552,20 @@ class LightroomPyBridge(Bridge):
             raise BridgeError(f"Lightroom did not return develop settings for photo {photo_id}")
         return dict(result)
 
+    def capture_times(self, photo_ids: Sequence[str]) -> dict[str, float]:
+        if not photo_ids:
+            return {}
+        numbers = ", ".join(str(_photo_number(photo_id)) for photo_id in photo_ids)
+        result = self._eval_checked(_CAPTURE_TIMES_LUA.format(ids="{ " + numbers + " }"))
+        if result in (None, [], {}):
+            return {}
+        if not isinstance(result, dict):
+            raise BridgeError("Lightroom did not return capture times")
+        return {
+            str(key): float(value) for key, value in result.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        }
+
     def apply_develop_settings(self, photo_id: str, settings: dict[str, object]) -> None:
         if not settings:
             return
@@ -458,6 +582,51 @@ class LightroomPyBridge(Bridge):
             raise BridgeError(f"Unexpected develop settings reply for photo {photo_id}: {result!r}")
         if result.get("success") is not True:
             raise BridgeError(str(result.get("error") or "Lightroom did not apply develop settings"))
+
+    def measure_states(
+        self,
+        photo_id: str,
+        states: Sequence[tuple[str, Mapping[str, float]]],
+        output_dir: Path,
+        *,
+        max_pixels: int | None = None,
+        timeout: float = 60.0,
+    ) -> list[Path]:
+        if not self.supports_long_eval or not states:
+            return super().measure_states(
+                photo_id, states, output_dir, max_pixels=max_pixels, timeout=timeout
+            )
+        pixels = EXPORT_MAX_PIXELS if max_pixels is None else max_pixels
+        if type(pixels) is not int or pixels <= 0:
+            raise ValueError("The export long edge must be a positive number of pixels")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        keys: set[str] = set()
+        lua_states: list[str] = []
+        for _name, settings in states:
+            items: list[str] = []
+            for name, value in settings.items():
+                key = _SETTING_KEYS.get(name, name)
+                if not _KEY_PATTERN.match(key):
+                    raise BridgeError(f"Invalid develop setting name: {name!r}")
+                keys.add(key)
+                items.append(f"{key} = {lua_value(value)}")
+            lua_states.append("{ " + ", ".join(items) + " }")
+        lua = (
+            _MEASURE_STATES_LUA
+            .replace("@PHOTO@", str(_photo_number(photo_id)))
+            .replace("@DIRECTORY@", lua_string(str(output_dir)))
+            .replace("@STATES@", "{ " + ", ".join(lua_states) + " }")
+            .replace("@KEYS@", "{ " + ", ".join(lua_string(key) for key in sorted(keys)) + " }")
+            .replace("@PIXELS@", str(pixels))
+        )
+        result = self._eval_checked(lua, timeout * len(states) + 30.0)
+        if not isinstance(result, dict) or not result.get("ok"):
+            message = result.get("message") if isinstance(result, dict) else result
+            raise BridgeError(f"HDR measurement failed: {message}")
+        paths = [Path(str(path)) for path in result.get("paths") or []]
+        if len(paths) != len(states) or not all(path.is_file() for path in paths):
+            raise BridgeError("Lightroom did not produce one HDR TIFF per state")
+        return paths
 
     def export_hdr_tiff(
         self, photo_id: str, output_path: Path, timeout: float = 60.0,

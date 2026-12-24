@@ -35,3 +35,6 @@ tests/
 HDRPatches*
 release/pro_test/
 release/*.exe
+release/*.zip
+release/*.sha256
+/HDRpush-Community.zip

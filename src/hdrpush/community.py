@@ -32,8 +32,17 @@ def main() -> int:
         run_worker(int(args[1]))
     else:
         from hdrpush.gui.app import HDRpushApp
+        from hdrpush.single_instance import InstanceLock, show_already_running
 
-        HDRpushApp().mainloop()
+        instance = InstanceLock()
+        if not instance.acquire():
+            logging.getLogger(__name__).info("Another HDRpush window is open: this start stops")
+            show_already_running("HDRpush Community")
+            return 0
+        try:
+            HDRpushApp().mainloop()
+        finally:
+            instance.release()
     return 0
 
 

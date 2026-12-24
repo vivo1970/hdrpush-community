@@ -6,9 +6,9 @@ HDRpush Community is a free, open-source application that brings precise HDR
 tonal analysis and batch tone control to Adobe Lightroom Classic. Using an extended
 18-Zone System, it lets photographers:
 
-- measure the true HDR headroom of their files (HDR Offset, in EV);
+- measure the rendered peak (99.9th percentile, in EV);
 - map pixel distribution across 18 tonal zones (10 SDR zones + 8 HDR zones);
-- apply manual development values (Whites, Highlights, Blacks, HDR Limit) to multiple
+- apply manual development values (Whites, Highlights, Shadows, Blacks, HDR Limit) to multiple
   images at once;
 - export measurement data to an Excel-compatible CSV.
 
@@ -21,24 +21,22 @@ is transmitted outside the PC on which both Lightroom and HDRpush are running.
 
 <img width="960" height="746" alt="HDRpush_workflow_demo" src="https://github.com/user-attachments/assets/ea03a3e9-75f0-4b13-8a03-0a3c435fc440" />
 
-## Download HDRpush Community 1.0
+## Download HDRpush Community 1.1
 
 | Platform | Download | Status |
 | --- | --- | --- |
-| Windows 10/11 x64 | [Windows EXE](https://github.com/vivo1970/hdrpush-community/releases/download/v1.0/HDRpush-Community-1.0.exe) | Stable |
-| macOS Intel and Apple Silicon | [macOS Universal 2 ZIP](https://github.com/vivo1970/hdrpush-community/releases/download/v1.0/HDRpush-Community-1.0-macOS-universal2.zip) | Experimental |
+| Windows 10/11 x64 | [Installer ZIP](https://github.com/vivo1970/hdrpush-community/releases/download/v1.1/HDRpush-Community-1.1-Windows-Setup.zip) or [portable EXE](https://github.com/vivo1970/hdrpush-community/releases/download/v1.1/HDRpush-Community-1.1.exe) | Stable |
+| macOS Intel and Apple Silicon | [macOS Universal 2 ZIP](https://github.com/vivo1970/hdrpush-community/releases/download/v1.1/HDRpush-Community-1.1-macOS-universal2.zip) | Experimental |
 
-Both packages include Python and the Lightroom Classic bridge. Check the SHA-256
-checksum for your download in the [release notes](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.0).
+All packages include Python and the Lightroom Classic bridge. Check the SHA-256
+checksum for your download in the [release notes](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.1).
 
-**Windows.** Run `HDRpush-Community-1.0.exe` and follow the [installation guide](docs/installation.md).
+**Windows.** Extract the installer ZIP and run `HDRpush-Community-1.1-Setup.exe`. Alternatively run `HDRpush-Community-1.1.exe` and follow the [installation guide](docs/installation.md).
 Windows SmartScreen may display a warning because the executable is unsigned.
 
 **macOS.** Extract the ZIP on your Mac, move `HDRpush Community.app` to Applications
 and open it. macOS may block the app because it lacks Apple Developer ID signing
-and notarization. The [automated build](https://github.com/vivo1970/hdrpush-community/actions/runs/49915277621)
-verified both architectures and tested startup and plug-in installation on Intel.
-Native Apple Silicon startup and Lightroom Classic integration on macOS still need
+and notarization. Native Apple Silicon startup and Lightroom Classic integration on macOS still need
 testing. Please [report your results](SUPPORT.md) with your Mac model, chip,
 macOS version and Lightroom Classic version.
 
@@ -58,8 +56,8 @@ macOS version and Lightroom Classic version.
 3. In Lightroom Classic's **Library** module, select the photos you want to analyze
    or adjust.
 4. In HDRpush, click **Load/Refresh images selected in Lightroom**.
-5. Use **Measure checked (with quantization)** to analyze, and
-   **Apply slider to checked images** to apply your values.
+5. Use **Measure checked images** to analyze, and
+   **Apply to checked images** to apply your values.
 
 <img width="770" height="599" alt="hdrpush_screenshot" src="https://github.com/user-attachments/assets/74ed6498-b0f5-43e4-a9d3-e8bcbf2952d5" />
 
@@ -95,7 +93,7 @@ Project direction, design decisions, functional validation and release approval 
 
 MIT. See [LICENSE](LICENSE), [third-party notices](LICENSE-NOTICE.md) and the
 [full license texts](licenses/README.md) for Windows and macOS.
-[Download the 1.0 license ZIP](https://github.com/vivo1970/hdrpush-community/releases/download/v1.0/HDRpush-Community-1.0-licenses.zip).
+[Download the 1.1 license ZIP](https://github.com/vivo1970/hdrpush-community/releases/download/v1.1/HDRpush-Community-1.1-licenses.zip).
 
 ## Legal notice
 
