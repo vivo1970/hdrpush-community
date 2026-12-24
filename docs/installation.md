@@ -1,10 +1,12 @@
 # Installation Guide
 
-1. **Download**: Compile from sources or Download the `HDRpush-Community-1.0.exe` file from the official
-   GitHub Releases page.
-2. **Run**: Double-click the executable. Note: because this is a release freely
-   compiled from open-source software, Microsoft Windows SmartScreen may show a
-   warning. Click "More info" and "Run anyway".
+## Windows 10 and 11 (x64)
+
+1. Download the installer ZIP from the [1.1 release](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.1).
+   Compare the SHA-256 with the release checksum and extract all files.
+   Close HDRpush before installing. The installer and app are unsigned.
+2. Run HDRpush-Community-1.1-Setup.exe as the current user. Open HDRpush Community
+   from the Start menu. Alternatively, download and run the portable EXE directly.
 3. **Automatic Setup**: HDRpush will automatically install the required Lightroom
    bridge plugin (if not already installed) and start its background server (no Python installation is
    required).
@@ -58,4 +60,6 @@ simply you have to delete the lightroom-py-bridge.lrplugin folder from %APPDATA%
 
 Restarting Lightroom Classic resyncs the Plug-in Manager with the folders and files on disk.
 
-HDRpush is in the EXE file, so you can simply delete HDRpush-Community-1.0.exe file from the path you have saved it.
+Uninstall HDRpush Community from Windows Settings > Apps. The uninstaller leaves
+the shared Lightroom bridge and user preferences in place. If using the portable
+version, close it and delete the downloaded EXE.

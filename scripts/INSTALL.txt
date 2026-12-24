@@ -1,0 +1,18 @@
+HDRpush Community 1.1 | Windows 10/11 x64 | Adobe Lightroom Classic
+
+Extract the ZIP. Close any running HDRpush window. Run HDRpush-Community-1.1-Setup.exe
+as your regular Windows user. No Python installation or administrator rights are needed.
+The installer and application are unsigned. Respect Windows security warnings.
+Compare your download with the official checksum at
+https://github.com/vivo1970/hdrpush-community/releases/tag/v1.1
+
+Open HDRpush Community from Start. It runs outside Lightroom Classic.
+On first launch the app installs the lightroom-py bridge if missing.
+Restart Lightroom Classic. In File > Plug-in Manager enable lightroom-py bridge.
+Connect from HDRpush. Work in Library and try disposable images first.
+Apply changes your Lightroom catalog. Back it up before batch edits.
+
+Uninstall through Settings > Apps > HDRpush Community. The shared plug-in and
+preferences remain. See the installation guide for optional bridge removal.
+https://github.com/vivo1970/hdrpush-community/blob/v1.1/docs/installation.md
+Support: info@andreavivoda.com

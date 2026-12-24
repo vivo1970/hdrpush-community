@@ -37,6 +37,7 @@ from PyInstaller.archive.readers import CArchiveReader
 archive = CArchiveReader(sys.argv[1])
 modules = archive.open_embedded_archive("PYZ.pyz")
 required = {
+    "hdrpush.engine.measurement", "hdrpush.single_instance",
     "hdrpush.gui.community_manual", "hdrpush.engine.zonemeter",
     "hdrpush.bridge.server_worker", "numpy", "tifffile",
 }
@@ -49,6 +50,8 @@ allowed = {
     for path in (source / "hdrpush").rglob("*.py")
 }
 embedded = {name for name in modules.toc if name == "hdrpush" or name.startswith("hdrpush.")}
+if any(name.split(".")[0] == "hdrpush_pro" for name in modules.toc):
+    raise SystemExit("Unexpected private package in Community")
 if embedded - allowed:
     raise SystemExit(f"Unexpected HDRpush modules: {sorted(embedded - allowed)}")
 

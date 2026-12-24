@@ -8,7 +8,7 @@ on:
         type: string
         default: main
       publish:
-        description: Replace the EXE in the release with the same tag
+        description: Replace Windows assets in the release with the same tag
         type: boolean
         default: false
 
@@ -64,9 +64,31 @@ jobs:
           if ($p.HasExited) { throw "The app exited early with code $($p.ExitCode)" }
           Stop-Process -Id $p.Id -Force
 
+      - name: Build and verify Windows installer
+        run: |
+          $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) { throw 'Inno Setup 6 is required' }
+          $version = $env:NAME.Replace('HDRpush-Community-', '').Replace('.exe', '')
+          & $compiler "/DAppVersion=$version" scripts\community.iss
+          if ($LASTEXITCODE) { throw 'Installer compilation failed' }
+          $setup = "release\HDRpush-Community-$version-Setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "SetupCheck"
+          $flags = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          $p = Start-Process $setup -ArgumentList "$flags /DIR=""$dir""" -Wait -PassThru
+          if ($p.ExitCode) { throw 'Installation failed' }
+          $app = Join-Path $dir 'HDRpush Community.exe'
+          if ((Get-FileHash $app).Hash -ne (Get-FileHash $env:EXE).Hash) { throw 'Incorrect installed EXE' }
+          $p = Start-Process "$dir\unins000.exe" -ArgumentList $flags -Wait -PassThru
+          if ($p.ExitCode -or (Test-Path $app)) { throw 'Uninstall failed' }
+          $zip = "release/HDRpush-Community-$version-Windows-Setup.zip"
+          Compress-Archive -LiteralPath $setup,'scripts/INSTALL.txt','LICENSE','LICENSE-NOTICE.md','PRIVACY.md','SUPPORT.md' -DestinationPath $zip
+          "SETUP_ZIP=$zip" >> $env:GITHUB_ENV
+
       - uses: actions/attest-build-provenance@v3
         with:
-          subject-path: ${{ env.EXE }}
+          subject-path: |
+            ${{ env.EXE }}
+            ${{ env.SETUP_ZIP }}
 
       - uses: actions/upload-artifact@v6
         with:
@@ -74,6 +96,7 @@ jobs:
           path: |
             ${{ env.EXE }}
             ${{ env.EXE }}.sha256
+            ${{ env.SETUP_ZIP }}
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
@@ -86,5 +109,5 @@ jobs:
         run: |
           if ($env:TAG -notmatch '^v[0-9]') { throw 'Publishing requires a release tag.' }
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name'
-          gh release upload $env:TAG $env:EXE --clobber --repo $env:GITHUB_REPOSITORY
+          gh release upload $env:TAG $env:EXE $env:SETUP_ZIP --clobber --repo $env:GITHUB_REPOSITORY
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | "\(.name)  \(.size)"'

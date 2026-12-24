@@ -55,7 +55,7 @@ a = Analysis(
         (str(root / "LICENSE-NOTICE.md"), "licenses/HDRpush"),
         (str(root / "DISCLAIMER.md"), "licenses/HDRpush"),
     ],
-    excludes=["pytest", "PIL.AvifImagePlugin", "PIL._avif"],
+    excludes=["hdrpush_pro", "pytest", "PIL.AvifImagePlugin", "PIL._avif"],
 )
 
 # Keep the notices for the third-party packages that are actually bundled.

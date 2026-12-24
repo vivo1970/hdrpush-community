@@ -25,6 +25,12 @@ HDRpush runs with the permissions of your user account. Its companion plug-in ca
 
 ## Verify the Windows download
 
+**Version 1.1**
+
+Use Get-FileHash -Algorithm SHA256 on the downloaded ZIP or portable EXE and compare
+the result with the matching entry in SHA256SUMS.txt on the [1.1 release](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.1).
+Stop if the digest differs. The following older digest applies only to 1.0.
+
 **Version 1.0 · Windows**
 
 Download from the [official release](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.0). In PowerShell, from the download directory, run

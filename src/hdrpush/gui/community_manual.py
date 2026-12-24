@@ -2,11 +2,12 @@
 
 import csv
 import logging
+import math
 import re
 import sys
 import webbrowser
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from queue import Empty, Queue
@@ -24,6 +25,7 @@ from hdrpush.bridge.base import (
     Bridge,
     BridgeError,
     ConnectionStatus,
+    DevelopOutcome,
     DevelopValues,
     SelectedPhoto,
 )
@@ -36,8 +38,13 @@ from hdrpush.bridge.bundled import (
 )
 from hdrpush.bridge.lightroom_py import PLUGIN_ENABLE_HINT, PLUGIN_INSTALLED
 from hdrpush.config import HDR_LIMIT_MAX_EV, HDR_LIMIT_MIN_EV, Settings
-from hdrpush.engine.export import temporary_hdr_tiff
-from hdrpush.engine.zonemeter import ZONE_NAMES, ZoneAnalysis, analyze_image
+from hdrpush.engine.measurement import (
+    DEFAULT_MAX_PIXELS,
+    Measurement,
+    MeasureOptions,
+    measure_photo,
+)
+from hdrpush.engine.zonemeter import ZONE_NAMES
 from hdrpush.gui.action_button import (
     APPLY_COLORS,
     CONNECT_COLORS,
@@ -47,7 +54,7 @@ from hdrpush.gui.action_button import (
     action_button,
 )
 from hdrpush.gui.tooltip import Tooltip
-from hdrpush.modes.fixed import ManualMode
+from hdrpush.modes.fixed import ManualMode, ManualResult
 from hdrpush.numeric import format_float, parse_float_safe
 from hdrpush.version import COMMUNITY_VERSION
 
@@ -66,20 +73,31 @@ _CONNECT_GRACE_S = 20.0
 _ACTIVITY_IDLE = "#ffffff"
 _ACTIVITY_RUNNING = "#ff606b"
 _STOP_COLORS = ("#a32530", "#831c25")
-_FILE_HEADINGS = {
+_COLUMN_TITLES = {
+    "hdr": "HDR",
     "id": "ID",
     "filename": "Filename",
     "whites": "Whites",
     "highlights": "Highlights",
+    "shadows": "Shadows",
     "blacks": "Blacks",
     "hdr_limit": "HDR Limit (EV)",
     "status": "Status",
 }
-_ZONE_HEADINGS = {"zone": "Zone", "pixels": "Pixels(%)"}
-_APPLY_INTERRUPTED_TEXT = (
-    "Operation interrupted. Check image developing values in Lightroom classic "
-    "of the already processed files."
+ADJUSTMENT_LABEL_WIDTH = 140
+_MANUAL_TIP = (
+    "Tips: HDR Limit is written only to the images with HDR checked | "
+    "Measure renders at 8,0 EV temporarily"
 )
+_ZONE_HEADINGS = {"zone": "Zone", "previous": "Pixel (previous)", "pixels": "Pixel (actual)"}
+"""Zone table columns: the previous measurement of the image, then the actual one (% of pixels)."""
+_INTERRUPTED_TEXTS = {
+    "Apply": (
+        "Operation interrupted. Check image developing values in Lightroom classic "
+        "of the already processed files."
+    ),
+    "Measure": "Measure interrupted. The images after the last one measured were not measured.",
+}
 _BAD_CONNECTION_TEXT = (
     "BAD - Not Connected.\n"
     f"{PLUGIN_ENABLE_HINT}\n"
@@ -91,11 +109,17 @@ _QUICK_HELP = (
     "'Connect to Lightroom Classic' again here.\n\n"
     "2. Select images in Lightroom Classic, then in HDRpush click 'Load/Refresh'. "
     "Check the image rows you want to process.\n\n"
-    "3. Click 'Measure checked (with quantization)' button and wait until the measure is complete. "
-    f"Click a row to see the {len(ZONE_NAMES)} Zones details.\n\n"
-    "4. Set your display's HDR headroom (HDR Limit) for the correct HDR visualization on it.\n\n"
-    "5. Measurements can also be exported offline via CSV.\n\n"
-    "6. If the connection drops or the server hangs, click 'Restart bridge to Lightroom Classic'."
+    "3. The HDR column shows which images are edited in HDR. Click it to change an image, or "
+    "its heading to change them all; * marks a change that 'Apply' will write to Lightroom.\n\n"
+    "4. Click 'Measure checked images' and wait until the measure is complete. "
+    f"Click a row to see the {len(ZONE_NAMES)} Zones details: 'Pixel (actual)' is the latest "
+    "measurement, 'Pixel (previous)' the one made before the last Apply. 'Load/Refresh' clears "
+    "both. The quantization slider sets the resolution of every measurement.\n\n"
+    "5. Set Whites, Highlights, Shadows and Blacks, then your display's HDR headroom "
+    "(HDR Limit) for the correct HDR visualization on it. "
+    "'Apply' writes it only to the images with HDR checked.\n\n"
+    "6. Measurements can also be exported offline via CSV.\n\n"
+    "7. If the connection drops or the server hangs, click 'Restart bridge to Lightroom Classic'."
 )
 
 
@@ -154,32 +178,47 @@ class _TableOrder:
             table.set_children("", *order)
 
 
-class _Adjustment(ctk.CTkFrame):  # type: ignore[misc]
+class Adjustment(ctk.CTkFrame):  # type: ignore[misc]
+    """One numeric control: name, entry, slider and a Default button; double-click resets.
+
+    Every mode uses it, with its own range and decimals, so they all behave the same.
+    Above ``warn_above`` the new value has to be confirmed.
+    """
+
     def __init__(
         self, parent: ctk.CTkFrame, name: str, button_font: ctk.CTkFont,
-        *, default: float = 0.0, hdr: bool = False,
+        *, default: float = 0.0, low: float = -100.0, high: float = 100.0, decimals: int = 0,
+        steps: int | None = None, warn_above: float | None = None, warning: str = _HDR_WARNING,
+        tooltip: str = "",
     ) -> None:
         super().__init__(parent, fg_color="transparent")
-        self._hdr = hdr
-        self._min = HDR_LIMIT_MIN_EV if hdr else -100.0
-        self._max = HDR_LIMIT_MAX_EV if hdr else 100.0
-        self._default = round(min(self._max, max(self._min, default)), 1 if hdr else 0)
+        self.name = name
+        self._listeners: list[Callable[[float], None]] = []
+        self._min = low
+        self._max = high
+        self._decimals = decimals
+        self._warn_above = warn_above
+        self._warning = warning
+        self._default = self._clamp(default)
         self._accepted = self._default
         self.grid_columnconfigure(2, weight=1)
-        ctk.CTkLabel(self, text=name, width=114, anchor="w").grid(row=0, column=0, padx=(0, 8))
+        label = ctk.CTkLabel(self, text=name, width=ADJUSTMENT_LABEL_WIDTH, anchor="w")
+        label.grid(row=0, column=0, padx=(0, 8))
+        if tooltip:
+            Tooltip(label, tooltip)
         self._text = StringVar(master=self, value=self._format(self._default))
         self._entry = ctk.CTkEntry(self, textvariable=self._text, width=64, justify="center")
         self._entry.grid(row=0, column=1, padx=(0, 14))
+        if steps is None:
+            steps = max(1, round((high - low) * 10**decimals))
         self._slider = ctk.CTkSlider(
-            self, from_=self._min, to=self._max, number_of_steps=70 if hdr else 200,
-            command=self._preview,
+            self, from_=low, to=high, number_of_steps=steps, command=self._preview,
         )
         self._slider.grid(row=0, column=2, sticky="ew", padx=(0, 14))
         self._slider.set(self._default)
-        default_text = f"Default  {self._format(self._default)}"
         self._default_button = ctk.CTkButton(
-            self, text=default_text, text_color=_MUTED, fg_color="transparent",
-            hover_color=("#e1e8f2", "#2c3544"), font=button_font, width=82, command=self._reset,
+            self, text=self._default_text(), text_color=_MUTED, fg_color="transparent",
+            hover_color=("#e1e8f2", "#2c3544"), font=button_font, width=96, command=self._reset,
         )
         self._default_button.grid(row=0, column=3, sticky="e")
         Tooltip(self._default_button, f"Reset {name} to its default value.")
@@ -188,11 +227,23 @@ class _Adjustment(ctk.CTkFrame):  # type: ignore[misc]
         self._entry.bind("<Return>", self._commit_event)
         self._entry.bind("<FocusOut>", self._commit_event)
 
+    def _clamp(self, value: float) -> float:
+        return round(min(self._max, max(self._min, value)), self._decimals)
+
     def _format(self, value: float) -> str:
-        return format_float(value, ".1f") if self._hdr else str(round(value))
+        return format_float(value, f".{self._decimals}f")
+
+    def _default_text(self) -> str:
+        return f"Default  {self._format(self._default)}"
 
     def _preview(self, value: float) -> None:
         self._text.set(self._format(value))
+        for listener in self._listeners:
+            listener(round(float(value), self._decimals))
+
+    def on_change(self, listener: Callable[[float], None]) -> None:
+        """Call ``listener`` with the shown value while the slider moves and after each commit."""
+        self._listeners.append(listener)
 
     def _commit_event(self, _event: Event) -> None:
         self.get()
@@ -209,21 +260,35 @@ class _Adjustment(ctk.CTkFrame):  # type: ignore[misc]
             if control.cget("state") != state:
                 control.configure(state=state)
 
+    def set(self, value: float) -> float:
+        """Set a value as if typed in, with the same confirmation; return the accepted value."""
+        self._text.set(self._format(value))
+        return self.get()
+
+    def set_default(self, value: float, *, reset: bool = False) -> None:
+        """Change the default; with ``reset``, show it as the current value too (no prompt)."""
+        self._default = self._clamp(value)
+        self._default_button.configure(text=self._default_text())
+        if reset:
+            self._accepted = self._default
+            self._slider.set(self._default)
+            self._preview(self._default)
+
     def get(self) -> float:
         """Commit entry and slider input, keeping the previous value on cancellation."""
         try:
-            value = parse_float_safe(self._text.get()) if self._hdr else int(self._text.get())
+            value = parse_float_safe(self._text.get())
         except ValueError:
             value = self._accepted
         if not self._min <= value <= self._max:
             value = self._accepted
-        value = round(value, 1 if self._hdr else 0)
-        if self._hdr and self._accepted <= 4.0 < value:
+        value = round(value, self._decimals)
+        if self._warn_above is not None and self._accepted <= self._warn_above < value:
             # Commit the old text before the dialog takes focus and fires FocusOut.
             self._preview(self._accepted)
             # Tk accepts the dialog type override even though typeshed fixes it to OK.
             answer = messagebox.showwarning(  # type: ignore[call-arg]
-                "HDR Limit", _HDR_WARNING, parent=self, type=messagebox.OKCANCEL,
+                self.name, self._warning, parent=self, type=messagebox.OKCANCEL,
                 default=messagebox.CANCEL,  # type: ignore[arg-type]
             )
             if answer != messagebox.OK:
@@ -234,7 +299,76 @@ class _Adjustment(ctk.CTkFrame):  # type: ignore[misc]
         return value
 
 
+def hdr_limit_adjustment(parent: ctk.CTkFrame, button_font: ctk.CTkFont, default: float) -> Adjustment:
+    return Adjustment(
+        parent, "HDR Limit (EV)", button_font, default=default, low=HDR_LIMIT_MIN_EV,
+        high=HDR_LIMIT_MAX_EV, decimals=1, steps=70, warn_above=4.0,
+        tooltip="HDR headroom written to the images with HDR checked. Set it to the HDR "
+        "headroom of your display.",
+    )
+
+
+@dataclass
+class BatchTally:
+    """Counts of a Measure or Apply run, and the one message format every mode uses."""
+
+    action: Literal["Measure", "Apply"]
+    total: int
+    done: int = 0
+    failed: int = 0
+    skipped: int = 0
+    changed: int = 0
+    unreadable: int = 0
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def completed(self) -> int:
+        return self.done + self.failed + self.skipped
+
+    @property
+    def interrupted(self) -> bool:
+        return self.completed < self.total
+
+    def message(self) -> str:
+        if self.action == "Measure":
+            text = f"Measured {self.done} of {self.total} images."
+        else:
+            text = f"Applied to {self.done} of {self.total} images, {self.changed} changed."
+        if self.failed:
+            text += f" Failed: {self.failed}."
+        if self.skipped:
+            text += f" Skipped (HDR off): {self.skipped}."
+        if self.unreadable:
+            text += f" Lightroom values unavailable for {self.unreadable} images."
+        if self.warnings:
+            text += f" Warnings: {'; '.join(sorted(set(self.warnings)))}."
+        if self.interrupted:
+            text = f"{self.action} interrupted after {self.completed}/{self.total} images. {text}"
+        return text
+
+
+def peak_text(peak_ev: float) -> str:
+    """The Status wording of a measured peak, the same in every mode."""
+    return f"Peak {format_float(peak_ev, '+.2f')} EV" if math.isfinite(peak_ev) else "Peak: no highlights"
+
+
+def applied_text(changed: bool, detail: str = "") -> str:
+    """The Status wording after Apply, the same in every mode."""
+    return ("Applied" if changed else "Unchanged") + (f" · {detail}" if detail else "")
+
+
 class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
+    """The workspace: connection, photo table and zones, parameters, then the actions.
+
+    The layout follows the work from top to bottom: connect, load the Lightroom selection,
+    check the images, set the parameters, then Measure, Apply and Export.
+    """
+
+    FILE_COLUMNS: tuple[str, ...] = (
+        "hdr", "id", "filename", "whites", "highlights", "shadows", "blacks", "hdr_limit", "status",
+    )
+    """Data columns of the photo table, in order; the check column ``#0`` comes first."""
+
     def __init__(
         self, parent: ctk.CTk | ctk.CTkFrame, settings: Settings, bridge: Bridge,
     ) -> None:
@@ -245,14 +379,17 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         self._bundled = bridge if isinstance(bridge, BundledLightroomBridge) else None
         self._photos: dict[str, SelectedPhoto] = {}
         self._checked: dict[str, bool] = {}
-        self._analyses: dict[str, tuple[int, ZoneAnalysis]] = {}
+        self._hdr: dict[str, bool] = {}
+        self._analyses: dict[str, Measurement] = {}
+        self._previous: dict[str, Measurement] = {}
+        """Measurements that Apply or Restore made stale, shown as "Pixel (previous)"."""
         self._file_order = _TableOrder()
         self._zone_order = _TableOrder("zone")
         self._file_fit_width: int | None = None
         self._busy = False
         self._operation_in_progress = False
         self._stop_requested = ThreadEvent()
-        self._apply_interrupted = False
+        self._interrupted: str | None = None
         self._checking = False
         self._status_lock = Lock()
         self._ping_failures = 0
@@ -270,12 +407,12 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         self._messages: Queue[Callable[[], None]] = Queue()
         self._button_font = ctk.CTkFont(size=12, weight="bold")
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(3, weight=1)
+        self.grid_rowconfigure(2, weight=1)
 
         self._build_connection()
-        self._build_adjustments()
-        self._build_actions()
         self._build_workspace()
+        self._build_parameters()
+        self._build_actions()
         self._connect()
         self._poll_timer = self.after(40, self._poll)
         self._status_timer = self.after(1000, self._check_status)
@@ -323,22 +460,27 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             "Show connection, measurement, and editing instructions.", UTILITY_COLORS, width=84,
         )
         self._help_button.grid(row=0, column=1)
-        self._connection_label = ctk.CTkLabel(header, justify="left", anchor="w", wraplength=540)
-        self._connection_label.grid(row=1, column=0, sticky="w", padx=14)
-        self._connection_feedback = ctk.CTkFrame(header, fg_color="transparent")
-        self._connection_feedback.grid(row=1, column=0, sticky="w", padx=14)
+        # The connection text and the tips share one column next to Stop and Quick Help.
+        texts = ctk.CTkFrame(header, fg_color="transparent")
+        texts.grid(row=1, column=0, sticky="w", padx=14, pady=(0, 4))
+        self._connection_label = ctk.CTkLabel(
+            texts, justify="left", anchor="w", wraplength=540, height=22,
+        )
+        self._connection_label.grid(row=0, column=0, sticky="w")
+        self._connection_feedback = ctk.CTkFrame(texts, fg_color="transparent")
+        self._connection_feedback.grid(row=0, column=0, sticky="w")
         self._connection_feedback.grid_remove()
-        self._connection_phase = ctk.CTkLabel(self._connection_feedback, anchor="w")
+        self._connection_phase = ctk.CTkLabel(self._connection_feedback, anchor="w", height=22)
         self._connection_phase.grid(row=0, column=0)
         self._connection_elapsed = ctk.CTkLabel(
-            self._connection_feedback, width=38, anchor="w", text_color=_MUTED,
+            self._connection_feedback, width=38, height=22, anchor="w", text_color=_MUTED,
         )
         self._connection_elapsed.grid(row=0, column=1, padx=(8, 0))
         ctk.CTkLabel(
-            header, text='Tips: Lightroom module shall be "Library" | '
+            texts, text='Tips: Lightroom module shall be "Library" | '
             'Wait some seconds for the establishment of the connection with Lightroom',
             text_color=_MUTED, font=ctk.CTkFont(size=12), height=19,
-        ).grid(row=2, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 6))
+        ).grid(row=1, column=0, sticky="w")
 
     def show_help(self) -> None:
         """Show a resizable help dialog with the project link in its footer."""
@@ -390,59 +532,107 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         dialog.bind("<Escape>", lambda _event: dialog.destroy())
         dialog.after_idle(dialog.grab_set)
 
+
+    def _build_parameters(self) -> None:
+        """The parameters card: the shared HDR Limit with its tip, then the mode's controls.
+
+        HDR Limit comes first: it is usually set once for the display, and the controls below
+        it work within it.
+        """
+        card = ctk.CTkFrame(self, fg_color=self._card)
+        card.grid(row=3, column=0, sticky="ew", padx=20, pady=(0, 6))
+        card.grid_columnconfigure(0, weight=1)
+        self._parameters_card = card
+        self._hdr_limit = hdr_limit_adjustment(card, self._button_font, self.settings.hdr_limit_ev)
+        self._hdr_limit.grid(row=0, column=0, sticky="ew", padx=16, pady=(5, 2))
+        self._tip = ctk.CTkLabel(card, text=_MANUAL_TIP, anchor="w", text_color=_MUTED, height=18)
+        self._tip.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 4))
+        self._mode_area = ctk.CTkFrame(card, fg_color="transparent")
+        self._mode_area.grid(row=2, column=0, sticky="nsew", padx=16, pady=(0, 5))
+        self._mode_area.grid_columnconfigure(0, weight=1)
+        self._build_adjustments()
+
     def _build_adjustments(self) -> None:
-        controls = ctk.CTkFrame(self, fg_color=self._card)
-        controls.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 5))
+        """Manual's own controls, in the mode area of the parameters card."""
+        controls = ctk.CTkFrame(self._mode_area, fg_color="transparent")
+        controls.grid(row=0, column=0, sticky="nsew")
         controls.grid_columnconfigure(0, weight=1)
-        self._whites = _Adjustment(controls, "Whites", self._button_font)
-        self._highlights = _Adjustment(controls, "Highlights", self._button_font)
-        self._blacks = _Adjustment(controls, "Blacks", self._button_font)
-        self._hdr_limit = _Adjustment(
-            controls, "HDR Limit (EV)", self._button_font, default=self.settings.hdr_limit_ev, hdr=True,
-        )
-        self._adjustments = (self._whites, self._highlights, self._blacks, self._hdr_limit)
-        for row, control in enumerate(self._adjustments):
-            padding = (5 if row == 0 else 2, 5 if row == 3 else 2)
-            control.grid(row=row, column=0, sticky="ew", padx=16, pady=padding)
-        ctk.CTkLabel(
-            controls, text="Tips: Measure uses 8,0 EV temporarily | "
-            "Set to the HDR EV Headroom allowed on your display.",
-            anchor="w", text_color=_MUTED, height=18,
-        ).grid(row=4, column=0, sticky="ew", padx=16, pady=(0, 5))
+        self._manual_controls = controls
+        self._whites = Adjustment(controls, "Whites", self._button_font)
+        self._highlights = Adjustment(controls, "Highlights", self._button_font)
+        self._shadows = Adjustment(controls, "Shadows", self._button_font)
+        self._blacks = Adjustment(controls, "Blacks", self._button_font)
+        self._place_adjustments((self._whites, self._highlights, self._shadows, self._blacks))
+
+    def _place_adjustments(self, adjustments: tuple[Adjustment, ...]) -> None:
+        self._manual_adjustments = adjustments
+        for row, control in enumerate(adjustments):
+            control.grid(row=row, column=0, sticky="ew", pady=2)
+
+    @property
+    def _adjustments(self) -> tuple[Adjustment, ...]:
+        return (*self._manual_adjustments, self._hdr_limit)
+
+    def _slider_values(self) -> dict[str, int]:
+        """Manual's slider values by Lightroom name, read on the Tk thread."""
+        return {control.name: int(control.get()) for control in self._manual_adjustments}
 
     def _build_actions(self) -> None:
         actions = ctk.CTkFrame(self, width=984, height=34, fg_color="transparent")
-        actions.grid(row=2, column=0, sticky="ew", padx=20, pady=(2, 0))
+        actions.grid(row=4, column=0, sticky="ew", padx=20, pady=(0, 10))
         actions.grid_propagate(False)
-        action_specs = (
-            ("Load/Refresh images selected in Lightroom", self._load, 244, CONNECT_COLORS,
-             "Load or refresh the images currently selected in Lightroom."),
-            ("Measure checked (with quantization)", self._measure, 204, MEASURE_COLORS,
-             f"Import selected images and analyzes the {len(ZONE_NAMES)} Zones"),
-            ("Apply slider to checked images", self._apply, 160, APPLY_COLORS,
-             "Apply the current slider values to the checked images."),
-            ("Export Table to CSV", self._export, 128, UTILITY_COLORS,
-             "Save the Zone measurements to a CSV file."),
+        actions.grid_rowconfigure(0, weight=1)
+        self._actions_row = actions
+        specs = (
+            ("Measure checked images", self._measure, MEASURE_COLORS,
+             (f"Measure the peak and the {len(ZONE_NAMES)} Zones of the checked images, at "
+              "the quantization set on the right.")),
+            ("Apply to checked images", self._apply, APPLY_COLORS,
+             "Write the parameters above to the checked images in Lightroom."),
+            ("Export Table to CSV", self._export, UTILITY_COLORS,
+             "Save the table with the measurements and Zones to a CSV file."),
         )
-        self._actions: list[ctk.CTkButton] = []
-        for column, (text, command, width, colors, tip) in enumerate(action_specs):
-            actions.grid_columnconfigure(column, weight=1)
-            button = action_button(actions, text, command, tip, colors, width=width, height=34)
-            button.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 8, 0))
-            self._actions.append(button)
-        self.library_actions = LibraryActions(self._actions[1], self._actions[2])
+        buttons = [
+            action_button(actions, text, command, tip, colors, width=160, height=34)
+            for text, command, colors, tip in specs
+        ]
+        for button in buttons:
+            self._add_action(button)
+        self._measure_button, self._apply_button, self._export_button = buttons
+        self.library_actions = LibraryActions(self._measure_button)
+        self.apply_actions = LibraryActions(self._apply_button)
+
+    def _add_action(self, button: ctk.CTkButton) -> None:
+        """Put ``button`` at the end of the action row, with the same width as the others."""
+        column = len(self._actions_row.grid_slaves())
+        self._actions_row.grid_columnconfigure(column, weight=1, uniform="actions")
+        button.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 8, 0))
 
     def _build_workspace(self) -> None:
         split = ctk.CTkFrame(self, fg_color="transparent")
-        split.grid(row=3, column=0, sticky="nsew", padx=20, pady=(6, 8))
+        split.grid(row=2, column=0, sticky="nsew", padx=20, pady=(4, 6))
         split.grid_rowconfigure(0, weight=1)
         split.grid_columnconfigure(0, weight=1)
+        self._split = split
         files = ctk.CTkFrame(split, fg_color=self._card)
         files.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         files.grid_rowconfigure(1, weight=1)
         files.grid_columnconfigure(0, weight=1)
-        self._count = ctk.CTkLabel(files, text="0 of 0 images checked", font=ctk.CTkFont(size=17, weight="bold"))
-        self._count.grid(row=0, column=0, sticky="w", padx=14, pady=(8, 4))
+        # A CTkFrame asks for 200 px until told otherwise; these rows are one control high.
+        title = ctk.CTkFrame(files, fg_color="transparent", height=30)
+        title.grid(row=0, column=0, columnspan=2, sticky="ew", padx=14, pady=(8, 4))
+        title.grid_columnconfigure(1, weight=1)
+        self._load_button = action_button(
+            title, "Load/Refresh images selected in Lightroom", self._load,
+            "Load or refresh the images currently selected in Lightroom.", CONNECT_COLORS,
+            width=244, height=30,
+        )
+        self._load_button.grid(row=0, column=0, sticky="w", padx=(0, 14))
+        self._count = ctk.CTkLabel(title, text="0 of 0 images checked", font=ctk.CTkFont(size=17, weight="bold"))
+        self._count.grid(row=0, column=1, sticky="w")
+        self._title_extras = ctk.CTkFrame(title, fg_color="transparent", width=1, height=30)
+        self._title_extras.grid(row=0, column=2, sticky="e")
+        self._build_title_extras(self._title_extras)
         dark = ctk.get_appearance_mode() == "Dark"
         style = ttk.Style(files)
         style.theme_use("clam")
@@ -467,17 +657,17 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             foreground=[("selected", "#ffffff")],
         )
         self._file_list = ttk.Treeview(
-            files, columns=tuple(_FILE_HEADINGS),
-            selectmode="browse", style="Community.Treeview",
+            files, columns=self.FILE_COLUMNS, selectmode="browse", style="Community.Treeview",
         )
-        for column, title in (("#0", f"{_UNCHECKED} All"), *_FILE_HEADINGS.items()):
+        for column, title_text in (("#0", f"{_UNCHECKED} All"), *self._file_headings().items()):
             anchor: Literal["w", "center"] = "w" if column in ("filename", "status") else "center"
-            self._file_list.heading(column, text=title, anchor=anchor)
+            self._file_list.heading(column, text=title_text, anchor=anchor)
             self._file_list.column(
                 column, width=1, minwidth=1, anchor=anchor, stretch=False,
             )
         self._file_list.heading("#0", command=self._toggle_all_checked)
-        for column in _FILE_HEADINGS:
+        self._file_list.heading("hdr", command=self._toggle_all_hdr)
+        for column in self._sortable_headings():
             self._file_list.heading(column, command=partial(self._sort_files, column))
         self._file_list.grid(row=1, column=0, sticky="nsew", padx=(14, 0), pady=(4, 0))
         scroll = ctk.CTkScrollbar(files, command=self._file_list.yview)
@@ -506,7 +696,7 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         self._activity_label.grid(row=3, column=0, columnspan=2, sticky="ew", padx=14, pady=(0, 8))
         self._activity_label.grid_remove()
 
-        details = ctk.CTkFrame(split, width=220, fg_color=self._card)
+        details = ctk.CTkFrame(split, width=310, fg_color=self._card)
         details.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
         details.grid_propagate(False)
         details.grid_rowconfigure(2, weight=1)
@@ -514,36 +704,50 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         quantization = ctk.CTkFrame(details, fg_color="transparent")
         quantization.grid(row=0, column=0, sticky="ew", padx=14, pady=(3, 0))
         quantization.grid_columnconfigure(0, weight=1)
+        quantization_font = ctk.CTkFont(size=12)
+        quantization_text = "Image quantized, longer side (px)"
         quantization_label = ctk.CTkLabel(
-            quantization, text="Image quantized, longer side (px)", font=ctk.CTkFont(size=12),
-            anchor="w", height=19,
+            quantization, text=quantization_text, font=quantization_font, anchor="w", height=19,
         )
         quantization_label.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 5))
-        self._quantized_value = ctk.CTkLabel(quantization, text="2000 px", width=50, height=18, anchor="e")
+        self._quantized_value = ctk.CTkLabel(
+            quantization, text=f"{DEFAULT_MAX_PIXELS} px", width=50, height=18, anchor="e",
+        )
         self._quantized_value.grid(row=1, column=1, padx=(8, 0))
         self._quantized_slider = ctk.CTkSlider(
             quantization, from_=1000, to=6000, number_of_steps=10,
             command=lambda value: self._quantized_value.configure(text=f"{round(value)} px"),
         )
-        self._quantized_slider.set(2000)
+        self._quantized_slider.set(DEFAULT_MAX_PIXELS)
         self._quantized_slider.grid(row=1, column=0, sticky="ew")
         quantization_help = (
-            "Resolution used to export the image for measurement (longer side, px). "
-            "Higher = slower, more precise. Range 1000-6000 px, default 2000. "
-            "The temporary TIFF is discarded after measurement."
+            "Resolution of every measurement export (longer side, px): Measure, Export and "
+            "the measuring done by Apply. Higher = slower, more precise. Range 1000-6000 px, "
+            f"default {DEFAULT_MAX_PIXELS}. The temporary TIFF is discarded after measurement."
         )
         Tooltip(quantization_label, quantization_help)
         Tooltip(self._quantized_slider, quantization_help)
-        self._offset = ctk.CTkLabel(details, height=24, font=ctk.CTkFont(size=17, weight="bold"))
-        self._offset.grid(row=1, column=0, sticky="w", padx=14, pady=(5, 2))
-        Tooltip(
-            self._offset,
-            "HDR Offset (EV): where the brightest 0.1% of pixels sit relative to the "
-            "SDR/HDR boundary at 0 EV (upper limit of Zone IX, lower limit of HDR 1). "
-            "Negative = SDR only. Zero or positive = touches/exceeds the boundary (HDR).",
-        )
-        self._build_zone_table(details, style, background, foreground, heading)
+        table_width = self._build_zone_table(details, style, background, foreground, heading)
+        # As narrow as the zone table and the quantization label allow: the photo table gets the rest.
+        details.configure(width=math.ceil(max(
+            self._reverse_widget_scaling(table_width) + 2 * 8 + 4,
+            quantization_font.measure(quantization_text) + 2 * 14 + 8,
+        )))
         self._show_analysis(None)
+
+    def _build_title_extras(self, frame: ctk.CTkFrame) -> None:
+        """Room at the right of the photo table's title, for options of other editions."""
+
+    def _file_headings(self) -> dict[str, str]:
+        return {column: _COLUMN_TITLES[column] for column in self.FILE_COLUMNS}
+
+    def _sortable_headings(self) -> dict[str, str]:
+        return {column: title for column, title in self._file_headings().items() if column != "hdr"}
+
+    @property
+    def max_pixels(self) -> int:
+        """The quantization of every measurement export, from the slider."""
+        return round(self._quantized_slider.get())
 
     def _fit_file_columns(self, _event: Event | None = None) -> None:
         width = self._file_list.winfo_width()
@@ -561,19 +765,23 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             key=self._file_font.measure, default="",
         )
         padding = max(8, round(self._apply_widget_scaling(8)))
+        headings = self._file_headings()
 
         for body_size in range(15, 9, -1):
             self._file_font.configure(size=body_size)
             self._file_heading_font.configure(size=body_size - 2)
             widths = {
                 column: max(self._file_heading_font.measure(f"{title} {arrow}") for arrow in ("▲", "▼"))
-                for column, title in _FILE_HEADINGS.items()
+                for column, title in headings.items()
             }
             widths["#0"] = max(
                 self._file_heading_font.measure(f"{mark} All ") for mark in (_CHECKED, _UNCHECKED, _MIXED)
             )
+            widths["hdr"] = max(
+                self._file_heading_font.measure(f"{mark} HDR ") for mark in (_CHECKED, _UNCHECKED, _MIXED)
+            )
             for column, sample in (
-                ("id", longest_id), ("filename", "IMG_0000.CR3"), ("status", "Measured +0,00 EV"),
+                ("id", longest_id), ("filename", "IMG_0000.CR3"), ("status", "Peak +0,00 EV"),
             ):
                 widths[column] = max(widths[column], self._file_font.measure(sample))
             widths["filename"] = max(widths["filename"], min(self._file_font.measure(longest_name), available // 3))
@@ -589,11 +797,12 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
 
     def _build_zone_table(
         self, details: ctk.CTkFrame, style: ttk.Style, background: str, foreground: str, heading: str
-    ) -> None:
+    ) -> int:
+        """Build the zone table; returns the width of its columns (pixels on screen)."""
         table = ctk.CTkFrame(details, fg_color="transparent")
-        table.grid(row=2, column=0, sticky="nsew", padx=8, pady=(0, 3))
+        table.grid(row=2, column=0, sticky="nsew", padx=8, pady=(6, 3))
         table.grid_columnconfigure(0, weight=1)
-        table.grid_rowconfigure(0, weight=1)
+        table.grid_rowconfigure(1, weight=1)
         style.configure(
             "Zones.Treeview", background=background, fieldbackground=background,
             foreground=foreground, borderwidth=0, bordercolor=background,
@@ -605,27 +814,56 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             font=("Segoe UI", 11, "italic"), padding=(6, 2),
         )
         style.map("Zones.Treeview.Heading", background=[("pressed", heading), ("active", heading)])
+        peak_font = ("Segoe UI", 12, "bold")
+        style.configure(
+            "Peak.Treeview", background=background, fieldbackground=background,
+            foreground=foreground, borderwidth=0, bordercolor=background,
+            font=peak_font, rowheight=int(self._apply_widget_scaling(24)),
+        )
+        # Peak (EV) of the previous and the actual measurement, in the columns of the zone table.
+        self._peak_row = ttk.Treeview(
+            table, columns=tuple(_ZONE_HEADINGS), show="", selectmode="none", height=1,
+            style="Peak.Treeview",
+        )
+        self._peak_row.insert("", "end", iid="peak", values=("Peak (EV)", "—", "—"))
+        self._peak_row.grid(row=0, column=0, sticky="ew")
+        Tooltip(
+            self._peak_row,
+            "Peak (EV): where the brightest pixels sit (99.9th percentile, or the Peak mode's "
+            "percentile) relative to the SDR/HDR boundary at 0 EV (upper limit of Zone IX, "
+            "lower limit of HDR 1). Negative = SDR only. Zero or positive = touches/exceeds "
+            "the boundary (HDR). Previous: before the last Apply; actual: the latest Measure.",
+        )
         self._zone_table = ttk.Treeview(
-            table, columns=("zone", "pixels"), show="headings", selectmode="none",
+            table, columns=tuple(_ZONE_HEADINGS), show="headings", selectmode="none",
             height=len(ZONE_NAMES), style="Zones.Treeview",
         )
-        self._zone_table.heading("zone", anchor="w", command=partial(self._sort_zones, "zone"))
-        self._zone_table.heading("pixels", anchor="e", command=partial(self._sort_zones, "pixels"))
+        # Each column as wide as its widest text: "Zone VIII" and the headings, which also
+        # leave room for the sort arrow; a small gap keeps the columns apart.
+        row_font = Font(root=table, family="Segoe UI", size=12)
+        heading_font = Font(root=table, family="Segoe UI", size=11, slant="italic")
+        bold_font = Font(root=table, family="Segoe UI", size=12, weight="bold")
+        gap = math.ceil(self._apply_widget_scaling(10))
+        widest_values = {"zone": ZONE_NAMES, "previous": ("100,00",), "pixels": ("100,00",)}
+        total = 0
+        for column, title in _ZONE_HEADINGS.items():
+            anchor: Literal["w", "e"] = "w" if column == "zone" else "e"
+            peak_sample = "Peak (EV)" if column == "zone" else "+12,34"
+            width = gap + max(
+                heading_font.measure(f"{title} ▼"), bold_font.measure(peak_sample),
+                *(row_font.measure(text) for text in widest_values[column]),
+            )
+            total += width
+            self._zone_table.heading(column, anchor=anchor, command=partial(self._sort_zones, column))
+            for tree in (self._zone_table, self._peak_row):
+                tree.column(column, width=width, minwidth=width, anchor=anchor, stretch=column == "zone")
         self._zone_order.update_headings(self._zone_table, _ZONE_HEADINGS)
-        self._zone_table.column(
-            "zone", width=int(self._apply_widget_scaling(85)),
-            minwidth=int(self._apply_widget_scaling(70)), anchor="w",
-        )
-        self._zone_table.column(
-            "pixels", width=int(self._apply_widget_scaling(90)),
-            minwidth=int(self._apply_widget_scaling(78)), anchor="e",
-        )
-        self._zone_table.grid(row=0, column=0, sticky="nsew")
+        self._zone_table.grid(row=1, column=0, sticky="nsew")
         for name in ZONE_NAMES:
-            self._zone_table.insert("", "end", iid=name, values=(name, "—"))
+            self._zone_table.insert("", "end", iid=name, values=(name, "—", "—"))
 
         zone_scroll = ctk.CTkScrollbar(table, command=self._zone_table.yview)
-        zone_scroll.grid(row=0, column=1, sticky="ns", padx=(2, 0))
+        zone_scroll.grid(row=1, column=1, sticky="ns", padx=(2, 0))
         zone_scroll.grid_remove()
 
         def update_scroll(first: float | str, last: float | str) -> None:
@@ -636,6 +874,12 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
                 zone_scroll.grid()
 
         self._zone_table.configure(yscrollcommand=update_scroll)
+        # A table that grows back after a mode change may not report it: check on every resize.
+        self._zone_table.bind(
+            "<Configure>", lambda _event: self.after_idle(lambda: update_scroll(*self._zone_table.yview())),
+            add="+",
+        )
+        return total
 
     def _post(self, callback: Callable[[], None]) -> None:
         self._messages.put(callback)
@@ -689,15 +933,15 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             self._check_status()
         self._busy = False
         self._refresh_file_order()
-        if self._zone_order.column == "pixels":
+        if self._zone_order.column != "zone":
             self._refresh_analysis()
         self._set_activity("" if message == PLUGIN_INSTALLED else message)
         self._update_buttons()
         if message == PLUGIN_INSTALLED:
             messagebox.showinfo("Lightroom Classic", message, parent=self)
-        if self._apply_interrupted:
-            self._apply_interrupted = False
-            messagebox.showinfo("Apply", _APPLY_INTERRUPTED_TEXT, parent=self)
+        interrupted, self._interrupted = self._interrupted, None
+        if interrupted is not None:
+            messagebox.showinfo(interrupted, _INTERRUPTED_TEXTS[interrupted], parent=self)
 
     @property
     def connecting(self) -> bool:
@@ -934,6 +1178,7 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             self._last_module = (module_label, module_color)
             library_available = status.lightroom == "connected" and module == "library"
             self.library_actions.set_library_available(library_available)
+            self.apply_actions.set_library_available(library_available)
         message = {
             "connected": "OK – Connected", "waiting": "Connecting to Lightroom Classic...",
             "disconnected": _BAD_CONNECTION_TEXT,
@@ -949,6 +1194,7 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         if connection_changed:
             self._update_buttons()
 
+
     def _update_buttons(self) -> None:
         self._update_stop_button()
         connected = self._connection.lightroom == "connected"
@@ -958,8 +1204,8 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             (self._connect_button, not connected and not self._busy and not self._connecting),
             (self._restart_button, self._bundled is not None and not self._busy and not self._connecting),
             (self._quantized_slider, can_load),
-            (self._actions[0], can_load),
-            (self._actions[3], can_export),
+            (self._load_button, can_load),
+            (self._export_button, can_export),
         ):
             state = "normal" if enabled else "disabled"
             if widget.cget("state") != state:
@@ -967,12 +1213,17 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         for adjustment in self._adjustments:
             adjustment.set_enabled(can_load)
         self.library_actions.set_ready(can_load and bool(self._photos))
+        self.apply_actions.set_ready(can_load and bool(self._photos) and self._can_apply())
+
+    def _can_apply(self) -> bool:
+        """Whether the checked images allow Apply; every image does in Manual."""
+        return True
 
     def _load(self) -> None:
         def work() -> str:
             photos = self._bridge.get_selected_photos()
             self._post(partial(self._populate, photos))
-            return f"Loaded {len(photos)} photos." if photos else "No photos selected in Lightroom."
+            return f"Loaded {len(photos)} images." if photos else "No images selected in Lightroom."
 
         self._perform("Loading the Lightroom selection…", work)
 
@@ -980,7 +1231,9 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         self._photos = {photo.id: photo for photo in photos}
         self._fit_file_columns()
         self._checked = dict.fromkeys(self._photos, True)
+        self._hdr = {photo.id: photo.develop.hdr_on is True for photo in photos}
         self._analyses.clear()
+        self._previous.clear()
         self._file_list.delete(*self._file_list.get_children())
         for photo in self._photos.values():
             self._file_list.insert(
@@ -991,13 +1244,28 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             self._file_list.focus(photos[0].id)
         self._refresh_check_header()
         self._show_analysis(None)
+        self._update_buttons()
+
+    def _column_at(self, x: int) -> str:
+        """The name of the table column at ``x``: ``#0`` for the check column."""
+        column = self._file_list.identify_column(x)
+        if column == "#0":
+            return column
+        index = int(column.lstrip("#") or 0) - 1
+        columns = self._file_list.cget("columns")
+        return str(columns[index]) if 0 <= index < len(columns) else ""
 
     def _on_checkbox_click(self, event: Event) -> str | None:
-        if self._file_list.identify_column(event.x) != "#0":
+        column = self._column_at(event.x)
+        if column not in ("#0", "hdr"):
             return None
         if self._file_list.identify_region(event.x, event.y) not in ("tree", "cell"):
             return None
-        self._toggle_checked(self._file_list.identify_row(event.y))
+        photo_id = self._file_list.identify_row(event.y)
+        if column == "#0":
+            self._toggle_checked(photo_id)
+        else:
+            self._toggle_hdr(photo_id)
         return "break"
 
     def _on_checkbox_key(self, _event: Event) -> str:
@@ -1010,6 +1278,7 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             self._checked[photo_id] = checked
             self._file_list.item(photo_id, text=_CHECKED if checked else _UNCHECKED)
             self._refresh_check_header()
+            self._update_buttons()
 
     def _toggle_all_checked(self) -> None:
         if self._busy or not self._checked:
@@ -1019,19 +1288,53 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
             self._checked[photo_id] = checked
             self._file_list.item(photo_id, text=_CHECKED if checked else _UNCHECKED)
         self._refresh_check_header()
+        self._update_buttons()
+
+    def _toggle_hdr(self, photo_id: str) -> None:
+        """Change what Apply writes to the image's HDR mode; Lightroom is not touched now."""
+        if not self._busy and photo_id in self._hdr:
+            self._hdr[photo_id] = not self._hdr[photo_id]
+            self._file_list.set(photo_id, "hdr", self._hdr_cell(photo_id))
+            self._refresh_check_header()
+            self._update_buttons()
+
+    def _toggle_all_hdr(self) -> None:
+        if self._busy or not self._hdr:
+            return
+        hdr = not all(self._hdr.values())
+        for photo_id in self._hdr:
+            self._hdr[photo_id] = hdr
+            self._file_list.set(photo_id, "hdr", self._hdr_cell(photo_id))
+        self._refresh_check_header()
+        self._update_buttons()
+
+    def _hdr_cell(self, photo_id: str) -> str:
+        return self._hdr_text(self._photos[photo_id])
+
+    def _hdr_text(self, photo: SelectedPhoto) -> str:
+        """☑/☐ for what Apply will write; ``*`` while it differs from Lightroom."""
+        current = photo.develop.hdr_on is True
+        wanted = self._hdr.get(photo.id, current)
+        return (_CHECKED if wanted else _UNCHECKED) + (" *" if wanted != current else "")
+
+    @staticmethod
+    def _mark(values: Iterable[bool]) -> str:
+        flags = list(values)
+        count = sum(flags)
+        return _CHECKED if flags and count == len(flags) else _MIXED if count else _UNCHECKED
 
     def _refresh_check_header(self) -> None:
         count = sum(self._checked.values())
         total = len(self._checked)
-        mark = _CHECKED if total and count == total else _MIXED if count else _UNCHECKED
-        self._file_list.heading("#0", text=f"{mark} All")
+        self._file_list.heading("#0", text=f"{self._mark(self._checked.values())} All")
+        self._file_list.heading("hdr", text=f"{self._mark(self._hdr.values())} HDR")
         self._count.configure(text=f"{count} of {total} images checked")
 
     def _sort_files(self, column: str) -> None:
         if self._busy:
             return
         self._file_order.toggle(column)
-        self._file_order.update_headings(self._file_list, _FILE_HEADINGS)
+        self._file_order.update_headings(self._file_list, self._sortable_headings())
         self._refresh_file_order()
 
     def _refresh_file_order(self) -> None:
@@ -1047,23 +1350,23 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
                 return photo.display_name.casefold()
             if column == "status":
                 return str(self._file_list.set(photo_id, "status")).casefold()
-            values = photo.develop
-            return {
-                "whites": values.whites, "highlights": values.highlights,
-                "blacks": values.blacks, "hdr_limit": values.hdr_limit_ev,
-            }[column]
+            return develop_value(photo.develop, column)
 
         self._file_order.reorder(self._file_list, self._photos, sort_value)
 
     def _sort_zones(self, column: str) -> None:
         if self._busy:
             return
-        self._zone_order.toggle(column, initially_descending=column == "pixels")
+        self._zone_order.toggle(column, initially_descending=column != "zone")
         self._zone_order.update_headings(self._zone_table, _ZONE_HEADINGS)
         self._refresh_analysis()
 
     def _checked_photos(self) -> list[SelectedPhoto]:
-        photos = [photo for photo_id, photo in self._photos.items() if self._checked[photo_id]]
+        """Checked photos in the order of the table."""
+        photos = [
+            self._photos[photo_id] for photo_id in self._file_list.get_children()
+            if self._checked.get(photo_id)
+        ]
         if not photos:
             self._set_activity("Please check at least one image.")
         return photos
@@ -1073,18 +1376,25 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
 
     def _refresh_analysis(self) -> None:
         selection = self._file_list.selection()
-        measurement = self._analyses.get(selection[0]) if selection else None
-        self._show_analysis(measurement[1] if measurement is not None else None)
+        if selection:
+            self._show_analysis(self._analyses.get(selection[0]), self._previous.get(selection[0]))
+        else:
+            self._show_analysis(None)
 
-    def _show_analysis(self, analysis: ZoneAnalysis | None) -> None:
-        offset = format_float(analysis["hdr_offset_ev"], "+.2f") + " EV" if analysis is not None else "—"
-        self._offset.configure(text=f"HDR Offset  {offset}")
-        for name in ZONE_NAMES:
-            value = format_float(analysis["zones"][name], ".2f") if analysis is not None else "—"
-            self._zone_table.set(name, "pixels", value)
+    def _show_analysis(self, analysis: Measurement | None, previous: Measurement | None = None) -> None:
+        """Show the selected image's actual measurement, and the one before Apply or Restore."""
+        self._peak_row.item("peak", values=(
+            "Peak (EV)",
+            *("—" if m is None else format_float(m.peak_ev, "+.2f") for m in (previous, analysis)),
+        ))
+        for column, measurement in (("previous", previous), ("pixels", analysis)):
+            for name in ZONE_NAMES:
+                value = format_float(measurement.zones[name], ".2f") if measurement is not None else "—"
+                self._zone_table.set(name, column, value)
         if not self._busy:
-            if self._zone_order.column == "pixels" and analysis is not None:
-                self._zone_order.reorder(self._zone_table, ZONE_NAMES, analysis["zones"].get)
+            sorted_by = {"previous": previous, "pixels": analysis}.get(self._zone_order.column or "")
+            if sorted_by is not None:
+                self._zone_order.reorder(self._zone_table, ZONE_NAMES, sorted_by.zones.get)
             else:
                 order = ZONE_NAMES
                 if self._zone_order.column == "zone" and self._zone_order.descending:
@@ -1092,23 +1402,35 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
                 if order != self._zone_table.get_children():
                     self._zone_table.set_children("", *order)
 
-    @staticmethod
-    def _row_values(photo: SelectedPhoto, status: str) -> tuple[str, ...]:
-        def display(value: float | None, spec: str) -> str:
-            return "—" if value is None else format_float(value, spec)
-
-        develop = photo.develop
-        return (
-            photo.id, photo.display_name, display(develop.whites, "g"), display(develop.highlights, "g"),
-            display(develop.blacks, "g"), display(develop.hdr_limit_ev, ".1f"), status,
-        )
+    def _row_values(self, photo: SelectedPhoto, status: str) -> tuple[str, ...]:
+        values = []
+        for column in self.FILE_COLUMNS:
+            if column == "hdr":
+                values.append(self._hdr_text(photo))
+            elif column == "id":
+                values.append(photo.id)
+            elif column == "filename":
+                values.append(photo.display_name)
+            elif column == "status":
+                values.append(status)
+            else:
+                value = develop_value(photo.develop, column)
+                spec = ".1f" if column == "hdr_limit" else "g"
+                values.append("—" if value is None else format_float(value, spec))
+        return tuple(values)
 
     def _update_photo(
-        self, photo_id: str, text: str, measurement: tuple[int, ZoneAnalysis] | None,
-        develop: DevelopValues | None = None,
+        self, photo_id: str, text: str, measurement: Measurement | None,
+        develop: DevelopValues | None = None, *, applied: bool = False,
     ) -> None:
+        """Show a photo's row; ``applied`` (after Apply or Restore) moves its actual measurement
+        to "Pixel (previous)", where an image not measured again keeps its earlier one."""
+        if photo_id not in self._photos:
+            return
         if measurement is None:
-            self._analyses.pop(photo_id, None)
+            stale = self._analyses.pop(photo_id, None)
+            if applied and stale is not None:
+                self._previous[photo_id] = stale
         else:
             self._analyses[photo_id] = measurement
         photo = self._photos[photo_id]
@@ -1119,37 +1441,65 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         if photo_id in self._file_list.selection():
             self._refresh_analysis()
 
-    def _analyse(self, photo: SelectedPhoto, max_pixels: int) -> ZoneAnalysis:
-        with temporary_hdr_tiff(photo.id, self._bridge, max_pixels=max_pixels, full_headroom=True) as path:
-            return analyze_image(path)
+    # ---- Measure --------------------------------------------------------------------
+
+    def _measure_options(self) -> MeasureOptions:
+        """What the current mode adds to the measurement; Manual uses the plain one."""
+        return MeasureOptions()
+
+    def _measure_status(self, measurement: Measurement) -> str:
+        """The Status text of a measured image."""
+        return peak_text(measurement.peak_ev)
+
+    def _measure_photo(
+        self, photo: SelectedPhoto, max_pixels: int, options: MeasureOptions,
+    ) -> Measurement:
+        return measure_photo(self._bridge, photo.id, max_pixels, options)
 
     def _measure(self) -> None:
         photos = self._checked_photos()
         if not photos:
             return
-        max_pixels = round(self._quantized_slider.get())
+        max_pixels = self.max_pixels
+        options = self._measure_options()
 
-        def work() -> str:
-            measured = 0
-            completed = 0
+        def work() -> tuple[str, list[dict[str, object]]]:
+            tally = BatchTally("Measure", len(photos))
+            rows: list[dict[str, object]] = []
             for index, photo in enumerate(photos, start=1):
                 if self._stop_requested.is_set():
                     break
                 self._progress(index, len(photos))
                 try:
-                    analysis = self._analyse(photo, max_pixels)
+                    measurement = self._measure_photo(photo, max_pixels, options)
                 except Exception as error:
                     logger.exception("Could not measure photo %s", photo.id)
                     self._post(partial(self._update_photo, photo.id, f"Failed: {error}", None))
+                    tally.failed += 1
                 else:
-                    self._post_measurement(photo, max_pixels, analysis)
-                    measured += 1
-                completed = index
-            if completed < len(photos):
-                return self._log_interruption("Measure", completed, len(photos))
-            return f"Measured {measured} of {len(photos)} photos."
+                    self._post_measurement(photo, measurement)
+                    rows.append(measurement_row(photo, measurement))
+                    tally.done += 1
+            self._note_interruption(tally)
+            return tally.message(), rows
 
-        self._perform("Measuring selected photos…", partial(self._bridge.run_in_library, work), batch=True)
+        self._run_measure(work, options)
+
+    def _run_measure(
+        self, work: Callable[[], tuple[str, list[dict[str, object]]]], options: MeasureOptions,
+    ) -> None:
+        """Run the Measure ``work``; editions with History and reports wrap it here."""
+        self._perform(
+            "Measuring the checked images…",
+            partial(self._bridge.run_in_library, lambda: work()[0]),
+            batch=True,
+        )
+
+    def _note_interruption(self, tally: BatchTally) -> None:
+        """Worker thread: remember a stopped batch so its end shows the notice."""
+        if tally.interrupted:
+            self._interrupted = tally.action
+            self._log_interruption(tally.action, tally.completed, tally.total)
 
     @staticmethod
     def _log_interruption(operation: str, completed: int, total: int) -> str:
@@ -1159,60 +1509,92 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
     def _progress(self, index: int, total: int) -> None:
         self._post(partial(self._set_activity, f"Processing {index} of {total}…"))
 
-    def _post_measurement(self, photo: SelectedPhoto, max_pixels: int, analysis: ZoneAnalysis) -> None:
-        text = f"Measured {format_float(analysis['hdr_offset_ev'], '+.2f')} EV"
-        self._post(partial(self._update_photo, photo.id, text, (max_pixels, analysis)))
+    def _post_measurement(self, photo: SelectedPhoto, measurement: Measurement) -> None:
+        text = self._measure_status(measurement)
+        self._post(partial(self._update_photo, photo.id, text, measurement))
+
+    # ---- Apply ----------------------------------------------------------------------
 
     def _apply(self) -> None:
         photos = self._checked_photos()
         if not photos:
             return
-        whites = int(self._whites.get())
-        highlights = int(self._highlights.get())
-        blacks = int(self._blacks.get())
-        limit = self._hdr_limit.get()
-        photo_ids = [photo.id for photo in photos]
+        job = ApplyJob(
+            self._slider_values(), self._hdr_limit.get(),
+            [(photo.id, self._hdr.get(photo.id, False)) for photo in photos],
+            {photo.id: photo.develop for photo in photos},
+        )
+        self._run_apply(job)
 
-        def work() -> str:
-            mode = ManualMode(self._bridge)
-            applied = 0
-            failed = 0
-            unreadable = 0
-            for index, photo_id in enumerate(photo_ids, start=1):
-                if self._stop_requested.is_set():
-                    break
-                self._progress(index, len(photo_ids))
-                single = mode.apply(whites, blacks, [photo_id], highlights=highlights, hdr_limit_ev=limit)
-                outcome = single["outcomes"][0]
-                applied += len(single["applied"])
-                failed += len(single["failed"])
-                text = "Applied" if outcome["success"] else f"Failed: {outcome['error']}"
-                try:
-                    develop = DevelopValues.from_settings(self._bridge.get_develop_settings(photo_id))
-                except Exception:
-                    logger.exception("Could not read the updated Lightroom values for photo %s", photo_id)
-                    develop = DevelopValues()
-                    unreadable += 1
-                self._post(partial(self._update_photo, photo_id, text, None, develop))
-            summary = f"Applied to {applied} photos. Failed: {failed}."
-            if unreadable:
-                summary += f" Lightroom values unavailable for {unreadable} photos."
-            completed = applied + failed
-            if completed < len(photo_ids):
-                self._apply_interrupted = True
-                summary = self._log_interruption("Apply", completed, len(photo_ids)) + " " + summary
-            return summary
-
+    def _run_apply(self, job: "ApplyJob") -> None:
+        """Run Manual's Apply; editions with History and reports wrap it here."""
         self._perform(
             "Applying Lightroom adjustments…",
-            partial(self._bridge.run_in_library, work),
+            partial(self._bridge.run_in_library, lambda: self._apply_work(job)[0]),
             batch=True,
         )
+
+    def _apply_work(
+        self, job: "ApplyJob",
+        before_photo: Callable[[str], None] | None = None,
+        after_photo: Callable[[DevelopOutcome, DevelopValues], None] | None = None,
+    ) -> tuple[str, ManualResult]:
+        """Worker thread: write the sliders to each image, rereading what Lightroom kept."""
+        mode = ManualMode(self._bridge)
+        values = dict(job.values)
+        whites, highlights, blacks = values.pop("Whites"), values.pop("Highlights"), values.pop("Blacks")
+        result: ManualResult = {"applied": [], "failed": [], "errors": [], "outcomes": []}
+        tally = BatchTally("Apply", len(job.targets))
+        for index, (photo_id, hdr) in enumerate(job.targets, start=1):
+            if self._stop_requested.is_set():
+                break
+            self._progress(index, len(job.targets))
+            if before_photo is not None:
+                before_photo(photo_id)
+            single = mode.apply(
+                whites, blacks, [photo_id], highlights=highlights, hdr_limit_ev=job.hdr_limit,
+                hdr=hdr, extra=values,
+            )
+            result["applied"].extend(single["applied"])
+            result["failed"].extend(single["failed"])
+            result["errors"].extend(single["errors"])
+            result["outcomes"].extend(single["outcomes"])
+            outcome = single["outcomes"][0]
+            develop = self._reread(photo_id)
+            if develop is None:
+                tally.unreadable += 1
+                develop = DevelopValues()
+            if outcome["success"]:
+                tally.done += 1
+                changed = develop != job.before.get(photo_id)
+                tally.changed += changed
+                text = applied_text(changed)
+            else:
+                tally.failed += 1
+                text = f"Failed: {outcome['error']}"
+            self._post(partial(self._update_photo, photo_id, text, None, develop, applied=True))
+            if after_photo is not None:
+                after_photo(outcome, develop)
+        self._note_interruption(tally)
+        return tally.message(), result
+
+    def _reread(self, photo_id: str) -> DevelopValues | None:
+        """Worker thread: the image's values as Lightroom has them now."""
+        try:
+            return DevelopValues.from_settings(self._bridge.get_develop_settings(photo_id))
+        except Exception:
+            logger.exception("Could not read the updated Lightroom values for photo %s", photo_id)
+            return None
+
+    # ---- Export ---------------------------------------------------------------------
 
     def _export(self) -> None:
         connected = self._connection.lightroom == "connected"
         measured = dict(self._analyses)
-        photos = tuple(photo for photo in self._photos.values() if connected or photo.id in measured)
+        photos = tuple(
+            self._photos[photo_id] for photo_id in self._file_list.get_children()
+            if connected or photo_id in measured
+        )
         if not photos:
             return
         filename = filedialog.asksaveasfilename(
@@ -1221,10 +1603,27 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
         )
         if not filename:
             return
-        max_pixels = round(self._quantized_slider.get())
+        max_pixels = self.max_pixels
+        options = self._measure_options()
+        statuses = {photo.id: str(self._file_list.set(photo.id, "status")) for photo in photos}
+        hdr = {photo.id: self._hdr.get(photo.id, False) for photo in photos}
         destination = Path(filename)
+        develop_columns = [
+            column for column in self.FILE_COLUMNS if column in _DEVELOP_FIELDS
+        ]
 
         def work() -> str:
+            results: list[tuple[SelectedPhoto, Measurement]] = []
+            for index, photo in enumerate(photos, start=1):
+                self._progress(index, len(photos))
+                cached = measured.get(photo.id)
+                if cached is not None and (not connected or cached.max_pixels == max_pixels):
+                    measurement = cached
+                else:
+                    measurement = self._measure_photo(photo, max_pixels, options)
+                    self._post_measurement(photo, measurement)
+                results.append((photo, measurement))
+            extras = list(dict.fromkeys(name for _, m in results for name in m.extra))
             temporary: Path | None = None
             try:
                 with NamedTemporaryFile(
@@ -1233,26 +1632,33 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
                 ) as stream:
                     temporary = Path(stream.name)
                     writer = csv.writer(stream, delimiter=";")
-                    writer.writerow(["Photo ID", "Filename", "HDR Offset (EV)", *ZONE_NAMES])
-                    for index, photo in enumerate(photos, start=1):
-                        self._progress(index, len(photos))
-                        cached = measured.get(photo.id)
-                        if cached is not None and (not connected or cached[0] == max_pixels):
-                            analysis = cached[1]
-                        else:
-                            analysis = self._analyse(photo, max_pixels)
-                            self._post_measurement(photo, max_pixels, analysis)
+                    writer.writerow([
+                        "Photo ID", "File", "HDR", *(_COLUMN_TITLES[c] for c in develop_columns),
+                        "Status", "Quantization (px)", "Peak (EV)", "Percentile",
+                        *extras, *ZONE_NAMES,
+                    ])
+                    for photo, m in results:
                         writer.writerow([
-                            photo.id, photo.filename, format_float(analysis["hdr_offset_ev"], ".2f"),
-                            *(format_float(analysis["zones"][name], ".2f") for name in ZONE_NAMES),
+                            photo.id, photo.display_name, "on" if hdr[photo.id] else "off",
+                            *(_develop_text(photo.develop, c) for c in develop_columns),
+                            statuses.get(photo.id, ""), m.max_pixels,
+                            _csv_number(m.peak_ev), _csv_number(m.percentile), *(_csv_number(m.extra.get(name)) for name in extras),
+                            *(format_float(m.zones[name], ".2f") for name in ZONE_NAMES),
                         ])
                 temporary.replace(destination)
             finally:
                 if temporary is not None:
                     temporary.unlink(missing_ok=True)
-            return f"Exported {len(photos)} photos to {destination}"
+            return f"Exported {len(results)} images to {destination}"
 
-        self._perform("Exporting the measurement table…", work)
+        # Measuring renders in Lightroom, which needs the Library module like Measure.
+        remeasure = connected and any(
+            photo.id not in measured or measured[photo.id].max_pixels != max_pixels for photo in photos
+        )
+        self._perform(
+            "Exporting the measurement table…",
+            partial(self._bridge.run_in_library, work) if remeasure else work,
+        )
 
     def destroy(self) -> None:
         """Cancel Tk callbacks when the window closes."""
@@ -1263,3 +1669,51 @@ class CommunityManual(ctk.CTkFrame):  # type: ignore[misc]
                 self.after_cancel(callback)
         self._connection_progress.stop()
         super().destroy()
+
+
+@dataclass(frozen=True)
+class ApplyJob:
+    """What Manual's Apply writes, captured on the Tk thread."""
+
+    values: Mapping[str, int]
+    hdr_limit: float
+    targets: list[tuple[str, bool]]
+    """``(photo ID, HDR)`` of each checked image, in table order."""
+    before: Mapping[str, DevelopValues]
+
+
+_DEVELOP_FIELDS = {
+    "whites": "whites", "highlights": "highlights", "shadows": "shadows", "blacks": "blacks",
+    "hdr_limit": "hdr_limit_ev",
+}
+
+
+def develop_value(develop: DevelopValues, column: str) -> float | None:
+    value: float | None = getattr(develop, _DEVELOP_FIELDS[column])
+    return value
+
+
+def _develop_text(develop: DevelopValues, column: str) -> str:
+    """A develop value as the table shows it: sliders as integers, HDR Limit with one decimal."""
+    value = develop_value(develop, column)
+    return "" if value is None else format_float(value, ".1f" if column == "hdr_limit" else "g")
+
+
+def _csv_number(value: float | None) -> str:
+    if value is None:
+        return ""
+    if not math.isfinite(value):
+        return "-inf" if value < 0 else "inf"
+    return format_float(value, ".2f")
+
+
+def measurement_row(photo: SelectedPhoto, measurement: Measurement) -> dict[str, object]:
+    """A measured image as a report row."""
+    develop = photo.develop
+    return {
+        "id": photo.id, "filename": photo.display_name,
+        "whites_before": develop.whites, "whites": develop.whites,
+        "highlights_before": develop.highlights, "highlights": develop.highlights,
+        "hdr_limit_before": develop.hdr_limit_ev, "peak_final": measurement.peak_ev,
+        **measurement.extra,
+    }

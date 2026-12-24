@@ -39,12 +39,22 @@ def _luminance(tiff_path: Path) -> npt.NDArray[np.float64]:
     raise ValueError(f"Unsupported HDR TIFF layout: {axes}, {pixels.shape}")
 
 
-def analyze_image(tiff_path: Path) -> ZoneAnalysis:
-    """Return log2(P99.9 of linear Y) and the pixel percentage in each zone."""
+def read_luminance(tiff_path: Path) -> npt.NDArray[np.float64]:
+    """Linear Rec. 2020 luminance Y of every pixel, sorted ascending."""
     luminance = _luminance(tiff_path)
     if not luminance.size or not np.isfinite(luminance).all():
         raise ValueError("The TIFF must contain finite luminance samples")
     luminance.sort()
+    return luminance
+
+
+def analyze_image(tiff_path: Path) -> ZoneAnalysis:
+    """Return log2(P99.9 of linear Y) and the pixel percentage in each zone."""
+    return analyze_luminance(read_luminance(tiff_path))
+
+
+def analyze_luminance(luminance: npt.NDArray[np.float64]) -> ZoneAnalysis:
+    """:func:`analyze_image` on luminance already read and sorted by :func:`read_luminance`."""
     peak = float(np.percentile(luminance, 99.9))
     # SDR lower bounds are inclusive. HDR 1 starts at 0 EV, and exact positive
     # cutoffs belong to the lower bin (for example, +5 EV belongs to HDR 5).
