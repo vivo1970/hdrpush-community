@@ -2,6 +2,12 @@
 
 All notable changes to HDRpush Community are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- **Platform**: Windows support is limited to the two tested versions of Windows 11, 25H2 and 26H2.
+
 ## [1.1.0] - 2026-12-24
 
 - Windows per-user installer with a Start menu shortcut and uninstaller.

@@ -6,7 +6,7 @@
 
 | Environment | Evidence and limitations |
 |---|---|
-| Windows 10 or 11, x64 | Target of the [public v1.1 download](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.1). The Windows development environment used Lightroom Classic 16.0.1. Not every Windows and Lightroom combination has been tested. |
+| Windows 11, x64 | Target of the [public v1.1 download](https://github.com/vivo1970/hdrpush-community/releases/tag/v1.1). Only Windows 11 25H2 and 26H2 have been tested and are supported. The Windows development environment used Lightroom Classic 16.0.1. Not every Windows and Lightroom combination has been tested. |
 | Lightroom Classic 15.x | Expected minimum feature set. Test the specific release before relying on it for production work. |
 | Lightroom Classic 16.x | 16.0.1 is the Windows reference version. Other updates require confirmation. |
 | Lightroom Classic 14.x or earlier | Outside the supported feature set. The workflow depends on the HDR Limit control introduced in 15.0. |
