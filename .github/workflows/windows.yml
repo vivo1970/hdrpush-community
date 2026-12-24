@@ -33,36 +33,16 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.14'
-
-      - name: Install build dependencies
+      - name: Verify the original v1.1 portable binary
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python -m venv .venv
-          .\.venv\Scripts\python.exe -m pip install --upgrade pip
-          .\.venv\Scripts\python.exe -m pip install ".[build-exe]" "lightroom-py==0.6.1"
-          .\.venv\Scripts\python.exe -m pip check
-          .\.venv\Scripts\python.exe -c "import tkinter, sys; print(sys.version)"
-
-      - name: Build and verify with the project script
-        run: |
-          .\build_community.ps1
-          $version = .\.venv\Scripts\python.exe -B -c "import sys; sys.path.insert(0, 'src'); from hdrpush.version import COMMUNITY_VERSION; print(COMMUNITY_VERSION)"
-          $name = "HDRpush-Community-$version.exe"
-          $exe = Join-Path 'release' $name
-          if (-not (Test-Path -LiteralPath $exe)) { throw "Missing $exe" }
-          "NAME=$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLower() + "  $name" |
-            Tee-Object -FilePath "release\$name.sha256"
-
-      - name: Start the app without Lightroom
-        run: |
-          $p = Start-Process -FilePath $env:EXE -PassThru
-          Start-Sleep -Seconds 15
-          if ($p.HasExited) { throw "The app exited early with code $($p.ExitCode)" }
-          Stop-Process -Id $p.Id -Force
+          $name = 'HDRpush-Community-1.1.exe'
+          gh release download v1.1 -R vivo1970/hdrpush-community -p $name -D release
+          $exe = Join-Path release $name
+          if ((Get-FileHash $exe).Hash -ne 'b7cfd83a5c9eae228da9ca64f9d27a84367bca1211c087233dccffa635fdc707') { throw 'Unexpected v1.1 EXE' }
+          "NAME=$name" >> $env:GITHUB_ENV
+          "EXE=$exe" >> $env:GITHUB_ENV
 
       - name: Build and verify Windows installer
         run: |
@@ -76,6 +56,7 @@ jobs:
           $flags = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
           $p = Start-Process $setup -ArgumentList "$flags /DIR=""$dir""" -Wait -PassThru
           if ($p.ExitCode) { throw 'Installation failed' }
+          if ((Get-FileHash "$dir/INSTALL.txt").Hash -ne (Get-FileHash scripts/INSTALL.txt).Hash) { throw 'Installed guide mismatch' }
           $app = Join-Path $dir 'HDRpush Community.exe'
           if ((Get-FileHash $app).Hash -ne (Get-FileHash $env:EXE).Hash) { throw 'Incorrect installed EXE' }
           $p = Start-Process "$dir\unins000.exe" -ArgumentList $flags -Wait -PassThru
@@ -87,27 +68,13 @@ jobs:
       - uses: actions/attest-build-provenance@v3
         with:
           subject-path: |
-            ${{ env.EXE }}
             ${{ env.SETUP_ZIP }}
 
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ env.NAME }}
           path: |
-            ${{ env.EXE }}
-            ${{ env.EXE }}.sha256
             ${{ env.SETUP_ZIP }}
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
-
-      - name: Replace the release asset
-        if: inputs.publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.ref }}
-        run: |
-          if ($env:TAG -notmatch '^v[0-9]') { throw 'Publishing requires a release tag.' }
-          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name'
-          gh release upload $env:TAG $env:EXE $env:SETUP_ZIP --clobber --repo $env:GITHUB_REPOSITORY
-          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | "\(.name)  \(.size)"'
